@@ -16,12 +16,17 @@ export interface Attempt {
   inputs: number[];
   state: "queued" | "active" | "question" | "done";
   result?: Result;
+  stale?: number;
+  replaces?: number;
+  feedback?: number[];
 }
 export interface Run {
   flow: Workflow;
   attempts: Attempt[];
   status: "running" | "waiting" | "blocked" | "draining" | "failure" | "success";
   reason?: string;
+  heldReturns?: { target: number; feedback: number[] }[];
+  returnLimits?: Record<string, number>;
 }
 
 export function placement(run: Run, attempt: Attempt) {
@@ -45,11 +50,11 @@ function enqueue(run: Run, node: Placement, inputs: number[]) {
 
 function refresh(run: Run) {
   const { flow, attempts } = run;
-  const current = new Map(attempts.map((a) => [a.node, a]));
+  const current = new Map(attempts.filter((a) => !a.stale).map((a) => [a.node, a]));
   const active = attempts.some((a) => a.state === "active");
   const blocked: string[] = [];
   const failed = () => flow.nodes.some((n) => n.kind === "failure" && current.has(n.id));
-  if (!failed()) {
+  if (!failed() && !run.heldReturns?.length) {
     for (const n of flow.nodes) {
       if (current.has(n.id)) continue;
       const incoming = flow.edges.filter((e) => !e.return && e.to === n.id);
@@ -67,8 +72,12 @@ function refresh(run: Run) {
   }
   delete run.reason;
   if (failed()) run.status = active ? "draining" : "failure";
-  else if (active || attempts.some((a) => a.state === "queued")) run.status = "running";
-  else if (attempts.some((a) => a.state === "question")) run.status = "waiting";
+  else if (run.heldReturns?.length) {
+    run.status = "blocked";
+    run.reason = "Return limit reached. Extend, redirect or stop.";
+  }
+  else if (active || attempts.some((a) => !a.stale && a.state === "queued")) run.status = "running";
+  else if (attempts.some((a) => !a.stale && a.state === "question")) run.status = "waiting";
   else if (!blocked.length && flow.nodes.some((n) => n.kind === "success" && current.has(n.id))) run.status = "success";
   else {
     run.status = "blocked";
@@ -87,22 +96,74 @@ export function begin(flow: Workflow): Run {
 
 export function dispatch(run: Run, id: number) {
   const attempt = run.attempts[id - 1];
-  if (run.status !== "running" || attempt?.state !== "queued") throw new Error("Attempt is not ready");
+  if (run.status !== "running" || attempt?.state !== "queued" || attempt.stale) throw new Error("Attempt is not ready");
   attempt.state = "active";
   return attempt;
+}
+
+function returnTarget(run: Run, source: Attempt, node: string) {
+  const lineage = new Set([source.id]);
+  for (const id of lineage) {
+    const a = run.attempts[id - 1];
+    if (a.node === node) return a;
+    for (const input of a.inputs) lineage.add(input);
+  }
+  throw new Error(`No ${node} attempt in this result's inputs`);
+}
+
+function restart(run: Run, target: Attempt, source: Attempt) {
+  const prior = run.attempts.find((a) => a.replaces === target.id);
+  const held = run.heldReturns?.find((r) => r.target === target.id);
+  const feedback = prior?.feedback ?? held?.feedback;
+  if (feedback) {
+    if (!feedback.includes(source.id)) feedback.push(source.id);
+    return;
+  }
+  if (target.stale) return;
+  const count = run.attempts.filter((a) => a.node === target.node && a.replaces !== undefined).length;
+  if (count >= (run.returnLimits?.[target.node] ?? 3)) {
+    (run.heldReturns ??= []).push({ target: target.id, feedback: [source.id] });
+    return;
+  }
+  // Inputs always refer to earlier attempts, so one chronological pass propagates staleness.
+  target.stale = target.id;
+  for (const a of run.attempts) {
+    if (!a.stale && a.inputs.some((id) => run.attempts[id - 1].stale === target.id)) a.stale = target.id;
+  }
+  const replacement = enqueue(run, placement(run, target), [...target.inputs]);
+  replacement.replaces = target.id;
+  replacement.feedback = [source.id];
+}
+
+export function extendReturn(run: Run, targetId: number) {
+  const held = run.heldReturns?.find((r) => r.target === targetId);
+  if (!held) throw new Error("No pending Return");
+  const target = run.attempts[targetId - 1];
+  run.heldReturns = run.heldReturns?.filter((r) => r !== held);
+  const limits = run.returnLimits ??= {};
+  limits[target.node] = (limits[target.node] ?? 3) + 1;
+  for (const id of held.feedback) restart(run, target, run.attempts[id - 1]);
+  refresh(run);
 }
 
 export function finish(run: Run, id: number, result: Result) {
   const a = run.attempts[id - 1];
   if (!a || (a.state !== "active" && a.state !== "question")) throw new Error("Not an open attempt");
-  if (a.state === "question" && (!result.actor || !["running", "waiting"].includes(run.status))) {
+  if (a.state === "question" && (a.stale || !result.actor || !["running", "waiting"].includes(run.status))) {
     throw new Error("Decision requires an answer");
   }
   const edges = run.flow.edges.filter((e) => e.from === a.node && e.outcome === result.outcome);
   if (!edges.length) throw new Error("Undeclared or unrouted outcome");
-  if (edges.some((e) => e.return)) throw new Error("Return handling is not available yet");
+  const targets = edges.filter((e) => e.return).map((e) => returnTarget(run, a, e.to));
   a.result = result;
   a.state = "done";
+  if (a.stale) {
+    // Even a late pass can have useful notes, but never route a superseded result.
+    const replacement = run.attempts.find((item) => item.replaces === a.stale);
+    replacement?.feedback?.push(a.id);
+  } else if (run.status !== "draining") {
+    for (const target of targets) restart(run, target, a);
+  }
   refresh(run);
 }
 
