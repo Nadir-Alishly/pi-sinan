@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -13,9 +14,19 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   const home = mkdtempSync(join(tmpdir(), "sinan-browser-"));
   process.env.HOME = home;
   process.env.PI_CODING_AGENT_DIR = join(home, "pi");
+  const replies = ["Graph reviewed", { outcome: "planned", summary: "Plan", handoffs: { "plan-build": "Proposal" } },
+    { outcome: "ready", summary: "Build", handoffs: { "build-review": "Implementation" } }, { outcome: "approved", summary: "Ready for review" }];
+  const provider = createServer((req, res) => {
+    req.resume();
+    const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", model: "local", choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    res.end(chunk({ role: "assistant", content: JSON.stringify(replies.shift() ?? {}) }, null) + chunk({}, "stop") + "data: [DONE]\n\n");
+  });
+  await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
+  t.after(() => provider.close());
   mkdirSync(process.env.PI_CODING_AGENT_DIR);
   writeFileSync(join(process.env.PI_CODING_AGENT_DIR, "models.json"), JSON.stringify({ providers: {
-    fixture: { baseUrl: "http://127.0.0.1:1", api: "openai-completions", apiKey: "fixture", models: [{ id: "local" }] },
+    fixture: { baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, api: "openai-completions", apiKey: "fixture", models: [{ id: "local" }] },
   } }));
   const root = join(home, "harbor-pavilion");
   mkdirSync(root);
@@ -34,7 +45,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   assert.equal(page.url(), runner.origin + "/");
   if (process.env.SINAN_SCREEN) await page.screenshot({ path: process.env.SINAN_SCREEN });
   await page.keyboard.press("Control+k");
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Quick actions");
+  await page.waitForFunction(() => document.activeElement.getAttribute("aria-label") === "Quick actions");
   await page.getByLabel("Describe the task").fill("Check the canopy");
   await page.getByLabel("Start task").click();
   await page.getByRole("heading", { name: "Check the canopy" }).waitFor();
@@ -74,7 +85,33 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   assert.ok(readLibrary().agents.some((a) => a.id === "scout"));
   await page.getByRole("button", { name: "Workflows", exact: true }).click();
   await page.getByLabel("Search workflows").fill("Plan");
-  await page.getByText("Plan, build and review", { exact: true }).waitFor();
+  await page.getByText("Plan, build and review", { exact: true }).click();
+  await page.getByRole("combobox", { name: /Placement/ }).selectOption("review");
+  assert.equal(await page.getByLabel("Return", { exact: true }).last().isChecked(), true);
+  if (process.env.SINAN_SCREEN) await page.screenshot({ path: `${process.env.SINAN_SCREEN}.editor.png` });
+  await page.getByRole("combobox", { name: /Assigned agent/ }).selectOption("");
+  await page.getByRole("button", { name: "Validate" }).click();
+  await page.getByText("review: assign an agent").waitFor();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText(/3 jobs · Draft/).waitFor();
+  await page.getByText("Plan, build and review", { exact: true }).click();
+  await page.getByRole("combobox", { name: /Placement/ }).selectOption("review");
+  await page.getByRole("combobox", { name: /Assigned agent/ }).selectOption("reviewer");
+  await page.getByRole("spinbutton", { name: "x", exact: true }).fill("127");
+  await page.getByRole("button", { name: "Validate" }).click();
+  await page.getByText("Ready to run").waitFor();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText(/3 jobs · Ready/).waitFor();
+  const saved = readLibrary().workflows[0];
+  assert.equal(saved.nodes.find((n) => n.id === "review").x, 127);
+  assert.equal(saved.edges.filter((e) => e.return).length, 2);
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByLabel("Describe the task").fill("Test the saved starter");
+  await page.getByRole("combobox", { name: /Workflow/ }).selectOption("starter");
+  await page.getByLabel("Start task").click();
+  await page.getByRole("button", { name: "Confirm and start" }).click();
+  await page.getByText(/Explicit choice.*waiting/).waitFor();
+  assert.equal(replies.length, 0);
   await page.setViewportSize({ width: 375, height: 740 });
   await page.reload();
   await page.getByLabel("Describe the task").waitFor();

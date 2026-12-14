@@ -70,9 +70,19 @@ header { min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--gri
 .tile small:last-child { margin-top: auto; }
 .empty { border: 1px dashed var(--wire); justify-content: center; flex-direction: column; background: none; }
 .editor { max-width: 680px; margin: auto; }
+.editor.studio { max-width: none; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.studio > :not(label) { grid-column: 1/-1; }
+.coordinate { width: 85px; }
+.graph { height: clamp(320px, 50vh, 650px); border: 1px solid var(--grid); border-radius: 8px; overflow: hidden; }
+.graph .react-flow { --xy-background-color: var(--canvas); --xy-node-background-color: var(--surface); --xy-node-color: var(--text); --xy-node-border: 1px solid var(--wire); --xy-node-border-radius: 8px; --xy-node-boxshadow-selected: 0 0 0 2px var(--blue); }
+.graph .react-flow__node { width: 195px; padding: 12px; }
+.nodeText { text-align: left; display: grid; gap: 5px; overflow-wrap: anywhere; }
+.nodeText strong { text-transform: capitalize; }
+.graph .react-flow__handle { width: 11px; height: 11px; }
 .editor fieldset { min-width: 0; max-height: 225px; overflow-y: auto; }
 .editor label { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 759px) {
+  .editor.studio { grid-template-columns: 1fr; }
   aside { position: fixed; inset: 0 auto 0 0; z-index: 20; width: min(90vw, 322px); }
   .composer .row.wrap { gap: 10px; }
   .composer select { max-width: 120px; }

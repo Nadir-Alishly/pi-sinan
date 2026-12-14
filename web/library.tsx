@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Bot, FileText, Plus, Workflow as Graph } from "lucide-react";
 import type { Agent, Job, Library, Resources, Workflow } from "../src/definitions.js";
 import { command } from "./api";
+import { GraphEditor } from "./graph";
 
 export interface Catalog extends Library {
   versions: Record<keyof Library, Record<string, string>>;
@@ -70,7 +71,7 @@ export function LibraryPage({ section }: { section: Section }) {
       load(await command<Catalog>("library")); set(undefined);
     } finally { pending(false); }
   }
-  if (item) return <form className="editor stack" onSubmit={(e) => { e.preventDefault(); void save(item); }}>
+  if (item) return <form className={`editor stack ${"nodes" in item ? "studio" : ""}`} onSubmit={(e) => { e.preventDefault(); void save(item); }}>
     <div className="row wrap"><h2>{previous ? `Edit ${singular}` : `New ${singular}`}</h2>
       <button type="button" className="push" onClick={() => set(undefined)}>Cancel</button>
       {previous && <button type="button" disabled={!!used?.length} onClick={() => { if (confirm(`Delete ${item.name} globally?`)) void save(null); }}>Delete</button>}
@@ -81,7 +82,7 @@ export function LibraryPage({ section }: { section: Section }) {
     {used?.length ? <small>Used by {used.map((w) => w.name).join(", ")}</small> : null}
     {"tools" in item && <AgentFields data={data} item={item} set={set}/>}
     {"skill" in item && <JobFields item={item} set={set}/>}
-    {"nodes" in item && <label>Category<input value={item.category} onChange={(e) => set({ ...item, category: e.target.value })}/></label>}
+    {"nodes" in item && <><label>Category<input value={item.category} onChange={(e) => set({ ...item, category: e.target.value })}/></label><GraphEditor flow={item} data={data} set={set}/></>}
   </form>;
   const rows = data[kind].filter((v) => `${v.name} ${v.id} ${v.description}`.toLowerCase().includes(filter.toLowerCase()) && (!category || ("category" in v && v.category === category)));
   return <>
