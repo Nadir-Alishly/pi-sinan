@@ -4,10 +4,20 @@
   "description": "Local workflow orchestration for Pi agents",
   "license": "Apache-2.0",
   "type": "module",
-  "keywords": ["pi-package"],
-  "engines": { "node": ">=22.19.0" },
-  "files": ["dist"],
-  "pi": { "extensions": ["./dist/extension.js"] },
+  "keywords": [
+    "pi-package"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "dist"
+  ],
+  "pi": {
+    "extensions": [
+      "./dist/extension.js"
+    ]
+  },
   "scripts": {
     "build": "tsc",
     "test": "node --test test/*.test.js",
@@ -21,6 +31,11 @@
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@types/node": "^22.19.0",
+    "@types/proper-lockfile": "^4.1.4",
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "proper-lockfile": "^4.1.2",
+    "zod": "^4.6.7"
   }
 }

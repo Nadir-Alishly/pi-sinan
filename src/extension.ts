@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connect } from "./client.js";
+import { installStarter } from "./library.js";
 import { initProject } from "./project.js";
 
 export default function sinan(pi: ExtensionAPI) {
@@ -8,6 +9,7 @@ export default function sinan(pi: ExtensionAPI) {
     async handler(args, ctx) {
       if (args.trim() === "init") {
         const root = initProject(ctx.cwd);
+        installStarter(ctx.model ?? { provider: "unconfigured", id: "choose-model" });
         ctx.ui.notify(`Sinan initialized in ${root}/.sinan`, "info");
         return;
       }
