@@ -1,0 +1,25 @@
+{
+  "name": "pi-sinan",
+  "version": "0.1.0",
+  "description": "Local workflow orchestration for Pi agents",
+  "license": "Apache-2.0",
+  "type": "module",
+  "keywords": ["pi-package"],
+  "engines": { "node": ">=22.19.0" },
+  "files": ["dist"],
+  "pi": { "extensions": ["./dist/extension.js"] },
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test test/*.test.js",
+    "check": "npm run build && npm test",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@types/node": "^22.19.0",
+    "typescript": "^5.9.3"
+  }
+}
