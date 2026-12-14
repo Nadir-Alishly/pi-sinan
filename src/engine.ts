@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Proposal, Question } from "./recovery.js";
 import type { Placement, Workflow } from "./definitions.js";
 import { atomicWrite } from "./library.js";
 
@@ -19,6 +20,11 @@ export interface Attempt {
   stale?: number;
   replaces?: number;
   feedback?: number[];
+  question?: Question;
+  recoveries?: number;
+  skipped?: boolean;
+  workspace?: string;
+  history?: (Proposal & { actor: "user" | "automatic"; question: string; time: number })[];
 }
 export interface Run {
   flow: Workflow;
@@ -48,7 +54,7 @@ function enqueue(run: Run, node: Placement, inputs: number[]) {
   return attempt;
 }
 
-function refresh(run: Run) {
+export function refresh(run: Run) {
   const { flow, attempts } = run;
   const current = new Map(attempts.filter((a) => !a.stale).map((a) => [a.node, a]));
   const active = attempts.some((a) => a.state === "active");
@@ -75,6 +81,10 @@ function refresh(run: Run) {
   else if (run.heldReturns?.length) {
     run.status = "blocked";
     run.reason = "Return limit reached. Extend, redirect or stop.";
+  }
+  else if (attempts.some((a) => !a.stale && a.question && a.question.kind !== "clarification")) {
+    run.status = "blocked";
+    run.reason = "Recovery needs a decision";
   }
   else if (active || attempts.some((a) => !a.stale && a.state === "queued")) run.status = "running";
   else if (attempts.some((a) => !a.stale && a.state === "question")) run.status = "waiting";

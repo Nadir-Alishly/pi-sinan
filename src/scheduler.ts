@@ -5,7 +5,6 @@ export interface Work {
   run: Run;
   agents: Agent[];
   paused?: boolean;
-  reserved?: number[];
 }
 
 export function worker(work: Work, attempt: Attempt) {
@@ -36,7 +35,8 @@ export function schedule<T extends Work>(tasks: T[]) {
   for (const task of tasks) {
     if (task.paused || task.run.status !== "running") continue;
     const busy = new Set(task.run.attempts.filter((a) => a.state === "active").map((a) => worker(task, a).id));
-    const reserved = new Map(task.reserved?.map((id) => [worker(task, task.run.attempts[id - 1]).id, id]));
+    const reserved = new Map(task.run.attempts.filter((a) => !a.stale && (a.question || a.workspace))
+      .map((a) => [worker(task, a).id, a.id]));
     for (const a of task.run.attempts) {
       if (a.state !== "queued" || a.stale) continue;
       const agent = worker(task, a);

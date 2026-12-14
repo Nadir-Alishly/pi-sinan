@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,7 +11,7 @@ import { installStarter } from "../dist/library.js";
 import { Service } from "../dist/service.js";
 import { taskPath } from "../dist/tasks.js";
 
-async function fixture(t, replies) {
+async function fixture(t, replies, mode = "ask") {
   const home = mkdtempSync(join(tmpdir(), "sinan-run-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   process.env.HOME = home;
@@ -39,11 +39,11 @@ async function fixture(t, replies) {
     },
   });
   const service = new Service(root, pi, runtime, () => {});
-  const task = await service.command({ action: "create", request: { workflow: "starter", text: "Test" } });
+  const task = await service.command({ action: "create", request: { workflow: "starter", text: "Test", mode } });
   assert.equal(task.status, "confirm");
   await service.command({ action: "select", task: task.id, answer: task.confirmation });
   const inspect = () => service.command({ action: "inspect", task: task.id });
-  for (let i = 0; i < 300 && (await inspect()).run.status === "running"; i++) await delay(10);
+  for (let i = 0; i < 300 && ((await inspect()).run.status === "running" || service.active.get(task.id).advising); i++) await delay(10);
   return { service, task, prompts, run: (await inspect()).run, dir: taskPath(root, task.id) };
 }
 
@@ -69,6 +69,24 @@ test("starter API supervises, corrects a report, returns and resumes the same bu
 test("an invalid correction stops without repeating the job", async (t) => {
   const { run, prompts } = await fixture(t, ["Ready", {}, {}]);
   assert.equal(run.status, "blocked");
-  assert.equal(prompts.length, 3);
+  assert.equal(prompts.length, 4);
+  assert.match(prompts.at(-1), /Supervise without doing the job/);
   assert.equal(run.attempts.length, 2);
+});
+
+test("Auto retries a routine incident only once", async (t) => {
+  const retry = { action: "retry", reason: "Try the other input" };
+  const { run, prompts } = await fixture(t, ["Ready", {}, {}, retry, {}, {}, retry], "auto");
+  assert.equal(run.status, "blocked");
+  assert.equal(prompts.length, 7);
+  assert.equal(run.attempts[1].recoveries, 1);
+});
+
+test("a clarification reserves the session and detects workspace edits before resuming", async (t) => {
+  const { service, task, run } = await fixture(t, ["Ready", { question: "Which file?" }, { action: "ask", reason: "Need a filename" }]);
+  assert.equal(run.status, "waiting");
+  writeFileSync(join(service.root, "changed"), "new");
+  await service.command({ action: "resolve", task: task.id, attempt: 2, proposal: { action: "answer", reason: "changed" } });
+  assert.match(run.attempts[1].question.text, /Workspace changed/);
+  while (service.active.get(task.id).advising) await delay(5);
 });

@@ -49,7 +49,7 @@ test("suspension reserves the session, not workspace access; pause and failure s
   const one = task("bash", "bash"), two = task("read");
   const [first] = schedule([one, two]);
   first.attempt.state = "question";
-  one.reserved = [first.attempt.id];
+  first.attempt.question = { kind: "clarification", text: "What scope?" };
   assert.equal(schedule([one, two])[0].task, two);
   finish(two.run, 2, { outcome: "ok" });
   first.attempt.state = "queued";

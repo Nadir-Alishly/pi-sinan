@@ -57,7 +57,7 @@ export async function openSession(pi: Awaited<ReturnType<typeof loadSdk>>, runti
   return session;
 }
 
-export const reportInstructions = `Finish with a single JSON object: {"outcome":"one named outcome","summary":"brief result","artifacts":[],"handoffs":{"connection-id":"Markdown body"}}. Supply a body for each required outgoing handoff. Sinan saves the files; do not write handoff paths yourself.`;
+export const reportInstructions = `Finish with a single JSON object: {"outcome":"one named outcome","summary":"brief result","artifacts":[],"handoffs":{"connection-id":"Markdown body"}}. If you must suspend for clarification, return only {"question":"what you need to know"} instead. Supply a body for each required outgoing handoff. Sinan saves the files; do not write handoff paths yourself.`;
 
 export async function runTurn(session: AgentSession, prompt: string, observe: (event: AgentSessionEvent) => void) {
   let settled = false;
