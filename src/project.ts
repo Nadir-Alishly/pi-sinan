@@ -1,0 +1,54 @@
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
+
+export const libraryRoot = () => join(homedir(), ".sinan");
+
+function directory(path: string) {
+  if (!lstatSync(path, { throwIfNoEntry: false })) mkdirSync(path, { mode: 0o700, recursive: true });
+  if (!lstatSync(path).isDirectory()) throw new Error(`Expected a directory, not a link or file: ${path}`);
+}
+
+export function findProject(cwd: string) {
+  let root = realpathSync(cwd);
+  while (true) {
+    const state = join(root, ".sinan");
+    if (state !== libraryRoot() && lstatSync(state, { throwIfNoEntry: false })?.isDirectory()
+        && lstatSync(join(state, "settings.json"), { throwIfNoEntry: false })?.isFile()) return root;
+    if (root === dirname(root)) return undefined;
+    root = dirname(root);
+  }
+}
+
+export function initProject(cwd: string) {
+  const root = realpathSync(cwd);
+  const state = join(root, ".sinan");
+  if (root === realpathSync(homedir())) throw new Error("Choose a project directory other than your home folder.");
+  directory(libraryRoot());
+  for (const kind of ["agents", "jobs", "workflows"]) directory(join(libraryRoot(), kind));
+  directory(state);
+  // A nested ignore file also protects projects initialized before git init.
+  const ignore = join(state, ".gitignore");
+  const existing = lstatSync(ignore, { throwIfNoEntry: false });
+  if (existing && !existing.isFile()) throw new Error(`Expected a regular file: ${ignore}`);
+  const rules = existing ? readFileSync(ignore, "utf8") : "";
+  if (rules.trimEnd().split("\n").at(-1) !== "*") {
+    appendFileSync(ignore, rules ? "\n*\n" : "*\n", { mode: 0o600 });
+  }
+  directory(join(state, "tasks"));
+  const settings = join(state, "settings.json");
+  const info = lstatSync(settings, { throwIfNoEntry: false });
+  if (info && !info.isFile()) throw new Error(`Expected a regular file: ${settings}`);
+  if (!info) writeFileSync(settings, '{\n  "mode": "ask"\n}\n', { flag: "wx", mode: 0o600 });
+  return root;
+}
+
+export function attachment(root: string, path: string) {
+  if (!path || isAbsolute(path)) throw new Error("Choose a project-relative file");
+  const target = realpathSync(join(root, path));
+  const name = relative(root, target);
+  if (isAbsolute(name) || name.split(sep)[0] === ".." || !statSync(target).isFile()) {
+    throw new Error(`Not a file in this project: ${path}`);
+  }
+  return name;
+}
