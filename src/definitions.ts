@@ -18,6 +18,7 @@ const placement = z.discriminatedUnion("kind", [
 ]);
 const edge = z.object({ id, from: id, to: id, outcome: label, return: z.boolean().optional() });
 export const workflow = base.extend({
+  id: id.refine((key) => key !== "auto", "auto is reserved for workflow selection"),
   category: z.string().default(""), orchestrator: id.optional(),
   nodes: z.array(placement), edges: z.array(edge),
 });
