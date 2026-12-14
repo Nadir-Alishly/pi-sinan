@@ -1,8 +1,15 @@
+import { createHash } from "node:crypto";
 import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
 export const libraryRoot = () => join(homedir(), ".sinan");
+
+// shortcut: a busy project port blocks startup; add port negotiation if collisions become common.
+// The OS arbitrates concurrent launches and releases the binding after a crash.
+export function projectPort(root: string) {
+  return 15000 + createHash("sha256").update(root).digest().readUInt32BE() % 16000;
+}
 
 function directory(path: string) {
   if (!lstatSync(path, { throwIfNoEntry: false })) mkdirSync(path, { mode: 0o700, recursive: true });

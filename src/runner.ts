@@ -2,11 +2,12 @@ import { randomBytes } from "node:crypto";
 import { realpathSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { projectPort } from "./client.js";
-import { findProject } from "./project.js";
+import { findProject, projectPort } from "./project.js";
+import { loadSdk } from "./session.js";
 
 const root = realpathSync(process.cwd());
 if (findProject(root) !== root) throw new Error("Not a Sinan project");
+await loadSdk(process.argv[2]);
 const host = "127.0.0.1";
 const port = projectPort(root);
 const token = randomBytes(32).toString("hex");

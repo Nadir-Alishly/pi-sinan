@@ -1,0 +1,80 @@
+import type { AgentSession, AgentSessionEvent, CreateAgentSessionOptions, ModelRuntime, ResourceLoader } from "@earendil-works/pi-coding-agent";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+// A detached Node process does not inherit Pi's peer dependency loader.
+export async function loadSdk(packageDir: string): Promise<typeof import("@earendil-works/pi-coding-agent")> {
+  const manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
+  if (manifest.name !== "@earendil-works/pi-coding-agent") throw new Error("Invalid Pi installation");
+  return import(pathToFileURL(join(packageDir, manifest.exports["."].import)).href);
+}
+
+export interface SessionConfig {
+  root: string;
+  taskDir: string;
+  role: "worker" | "supervisor" | "selector";
+  agent: string;
+  provider: string;
+  model: string;
+  effort: NonNullable<CreateAgentSessionOptions["thinkingLevel"]>;
+  tools: string[];
+  skills: string[];
+}
+
+export async function openSession(pi: Awaited<ReturnType<typeof loadSdk>>, runtime: ModelRuntime, config: SessionConfig) {
+  const { root, taskDir, role, agent, provider, model, effort } = config;
+  if (!/^[a-zA-Z0-9_-]+$/.test(agent)) throw new Error("Invalid agent ID");
+  const selected = runtime.getModel(provider, model);
+  if (!selected) throw new Error(`Unavailable model: ${provider}/${model}`);
+  const directory = join(taskDir, "sessions", role, agent);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const tools = role === "selector" ? [] : config.tools;
+  const resourceLoader: ResourceLoader = {
+    getExtensions: () => ({ extensions: [], errors: [], runtime: pi.createExtensionRuntime() }),
+    getSkills: () => ({ skills: [], diagnostics: [] }),
+    getPrompts: () => ({ prompts: [], diagnostics: [] }),
+    getThemes: () => ({ themes: [], diagnostics: [] }),
+    getAgentsFiles: () => ({ agentsFiles: [] }),
+    getSystemPrompt: () => undefined,
+    getSystemPromptSource: () => undefined,
+    getAppendSystemPrompt: () => role === "selector" ? [] : config.skills,
+    getAppendSystemPromptSources: () => [],
+    extendResources() {},
+    async reload() {},
+  };
+  const { session } = await pi.createAgentSession({
+    cwd: root, modelRuntime: runtime, model: selected, thinkingLevel: effort,
+    sessionManager: pi.SessionManager.continueRecent(root, directory),
+    settingsManager: pi.SettingsManager.inMemory({ retry: { enabled: false } }),
+    tools, resourceLoader,
+  });
+  const active = session.getActiveToolNames();
+  if (active.length !== tools.length || tools.some((name) => !active.includes(name))) {
+    session.dispose();
+    throw new Error(`Pi did not activate the exact tools for ${agent}`);
+  }
+  return session;
+}
+
+export const reportInstructions = `Finish with a single JSON object: {"outcome":"one named outcome","summary":"brief result","artifacts":[],"handoffs":{"connection-id":"Markdown body"}}. Supply a body for each required outgoing handoff. Sinan saves the files; do not write handoff paths yourself.`;
+
+export async function runTurn(session: AgentSession, prompt: string, observe: (event: AgentSessionEvent) => void) {
+  let settled = false;
+  let response: string | undefined;
+  const unsubscribe = session.subscribe((event) => {
+    if (event.type === "agent_settled") settled = !event.aborted;
+    if (event.type === "message_end" && event.message.role === "assistant") {
+      const msg = event.message;
+      response = msg.stopReason === "stop" ? msg.content.filter((p) => p.type === "text").map((p) => p.text).join("") : undefined;
+    }
+    observe(event);
+  });
+  try {
+    await session.prompt(prompt, { expandPromptTemplates: false });
+    if (!settled || response === undefined) throw new Error("Pi did not finish with a settled response");
+    return response;
+  } finally {
+    unsubscribe();
+  }
+}
