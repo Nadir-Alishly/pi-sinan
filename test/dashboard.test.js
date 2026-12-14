@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { scriptedProvider } from "./provider.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -14,20 +14,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   const home = mkdtempSync(join(tmpdir(), "sinan-browser-"));
   process.env.HOME = home;
   process.env.PI_CODING_AGENT_DIR = join(home, "pi");
-  const replies = ["Graph reviewed", { outcome: "planned", summary: "Plan", handoffs: { "plan-build": "Proposal" } },
-    { outcome: "ready", summary: "Build", handoffs: { "build-review": "Implementation" } }, { outcome: "approved", summary: "Ready for review" }];
-  const provider = createServer((req, res) => {
-    req.resume();
-    const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", model: "local", choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
-    res.writeHead(200, { "Content-Type": "text/event-stream" });
-    res.end(chunk({ role: "assistant", content: JSON.stringify(replies.shift() ?? {}) }, null) + chunk({}, "stop") + "data: [DONE]\n\n");
-  });
-  await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
-  t.after(() => provider.close());
-  mkdirSync(process.env.PI_CODING_AGENT_DIR);
-  writeFileSync(join(process.env.PI_CODING_AGENT_DIR, "models.json"), JSON.stringify({ providers: {
-    fixture: { baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, api: "openai-completions", apiKey: "fixture", models: [{ id: "local" }] },
-  } }));
+  const replies = await scriptedProvider(t, process.env.PI_CODING_AGENT_DIR);
   const root = join(home, "harbor-pavilion");
   mkdirSync(root);
   initProject(root);
