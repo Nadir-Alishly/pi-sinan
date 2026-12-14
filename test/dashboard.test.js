@@ -50,10 +50,12 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.getByLabel("Start task").click();
   await page.getByRole("heading", { name: "Check the canopy" }).waitFor();
   let status;
-  await taskCommand("status", { notify: (value) => { status = value; } }, async (cmd) => {
+  const send = async (cmd) => {
     const res = await fetch(`${runner.origin}/command`, { method: "POST", headers: { Authorization: `Bearer ${runner.token}` }, body: JSON.stringify(cmd) });
+    assert.ok(res.ok);
     return res.json();
-  });
+  };
+  await taskCommand("status", { notify: (value) => { status = value; } }, send);
   assert.match(status, /choose Check the canopy/);
   await page.reload();
   await page.getByText("Check the canopy", { exact: true }).first().waitFor();
@@ -112,6 +114,29 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.getByRole("button", { name: "Confirm and start" }).click();
   await page.getByText(/Explicit choice.*waiting/).waitFor();
   assert.equal(replies.length, 0);
+  await page.getByText("Handoff · plan-build").click();
+  await page.getByText("Proposal", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  await page.getByText(/supervisor · assistant/).first().waitFor();
+  await page.getByRole("button", { name: "Graph", exact: true }).click();
+  if (process.env.SINAN_SCREEN) await page.screenshot({ path: `${process.env.SINAN_SCREEN}.live.png` });
+  await page.getByRole("button", { name: "accept", exact: true }).click();
+  await page.getByText(/Explicit choice.*success/).waitFor();
+  await page.getByText("accept (user)", { exact: false }).first().waitFor();
+  replies.push("Ready", { outcome: "planned", summary: "Plan", handoffs: { "plan-build": "Plan" } },
+    { outcome: "ready", summary: "First", handoffs: { "build-review": "First build" } },
+    { outcome: "changes_requested", summary: "Rework", handoffs: { "review-build": "Adjust it" } },
+    { outcome: "ready", summary: "Second", handoffs: { "build-review": "Second build" } },
+    { outcome: "approved", summary: "Second approved" });
+  await send({ action: "settings", settings: { workflow: "starter", mode: "ask" } });
+  await taskCommand("new Started in Pi", { notify() {} }, send);
+  await page.getByText("Started in Pi", { exact: true }).first().click();
+  await page.getByRole("button", { name: "accept", exact: true }).waitFor();
+  await page.reload();
+  await page.getByText("Started in Pi", { exact: true }).first().click();
+  await page.getByText(/build · done · superseded/).first().waitFor();
+  await page.getByRole("button", { name: "accept", exact: true }).click();
+  await page.getByText(/Project default.*success/).waitFor();
   await page.setViewportSize({ width: 375, height: 740 });
   await page.reload();
   await page.getByLabel("Describe the task").waitFor();

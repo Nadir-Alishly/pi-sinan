@@ -70,6 +70,12 @@ header { min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--gri
 .tile small:last-child { margin-top: auto; }
 .empty { border: 1px dashed var(--wire); justify-content: center; flex-direction: column; background: none; }
 .editor { max-width: 680px; margin: auto; }
+.live { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
+.live .tile { min-height: 96px; }
+.live details { min-width: 0; border-bottom: 1px solid var(--grid); padding: 5px; }
+.live summary { color: var(--secondary); cursor: pointer; }
+.live pre { white-space: pre-wrap; max-height: 300px; overflow: auto; padding: 10px; background: var(--canvas); }
+.questionBox { border-left: 3px solid var(--gold); }
 .editor.studio { max-width: none; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .studio > :not(label) { grid-column: 1/-1; }
 .coordinate { width: 85px; }

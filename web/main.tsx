@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ArrowUp, Bot, CheckSquare, Folder, House, FileText, PanelLeft, Search, Settings2, Workflow } from "lucide-react";
 import { command, events, modes, type Choices, type Summary } from "./api";
 import type { Task } from "../src/tasks.js";
+import { Live } from "./live";
 import { LibraryPage } from "./library";
 import "./style.css";
 
@@ -117,9 +118,9 @@ function App() {
       {error && <div className="error row" role="alert">{error}<button className="push" onClick={() => warn("")}>Dismiss</button></div>}
       {!online && <p role="status">{data ? "Disconnected. Reconnecting…" : "Connecting to Sinan… Open /sinan in Pi if this persists."}</p>}
       {data && (page === "Jobs" || page === "Agents" || page === "Workflows") && <div className="library"><LibraryPage key={page} section={page}/></div>}
-      {data && <div className="content">
+      {data && <div className={page === "Tasks" && active ? "library" : "content"}>
         {page === "Home" && <><Composer data={data} open={open}/><section><h3>Recent</h3>{tasks.length ? <TaskRows tasks={tasks.slice(0, 3)} open={open}/> : <p>No tasks yet. Start one above.</p>}</section></>}
-        {page === "Tasks" && (active ? <Selection key={selected} task={active} data={data}/> : <section><h2>Tasks</h2>{!tasks.length && <p>No tasks yet.</p>}<TaskRows tasks={tasks} open={open}/></section>)}
+        {page === "Tasks" && (active ? (["choose", "confirm", "selecting"].includes(active.status) ? <Selection key={selected} task={active} data={data}/> : <Live key={selected} task={active} back={() => go("Tasks")}/>) : <section><h2>Tasks</h2>{!tasks.length && <p>No tasks yet.</p>}<TaskRows tasks={tasks} open={open}/></section>)}
         {page === "Settings" && <Preferences data={data}/>}
       </div>}
     </main></div>;

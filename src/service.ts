@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { validate, workflow, type Agent, type Resources } from "./definitions.js";
 import { automatic, proposal, resolveQuestion, unattended, workspaceStamp, type Question } from "./recovery.js";
+import { activity, documents } from "./inspect.js";
 import { ended, reconcile, tasks } from "./lifecycle.js";
 import { atomicWrite, changeDefinition, readLibrary, revision } from "./library.js";
 import { begin, extendReturn, finish, loadRun, placement, refresh, saveRun, type Attempt } from "./engine.js";
@@ -304,6 +305,8 @@ export class Service {
     } else if (cmd.action === "decide") this.decide(task, z.int().positive().parse(cmd.attempt), z.string().parse(cmd.outcome), z.string().parse(cmd.note ?? ""));
     else if (cmd.action !== "inspect") throw new Error("Unknown action");
     const dir = taskPath(this.root, task);
-    return { task: JSON.parse(readFileSync(join(dir, "task.json"), "utf8")), run: this.active.get(task)?.run };
+    const run = this.active.get(task)?.run;
+    return { task: JSON.parse(readFileSync(join(dir, "task.json"), "utf8")), run,
+      activity: activity(dir), documents: run ? documents(dir, run) : {} };
   }
 }
