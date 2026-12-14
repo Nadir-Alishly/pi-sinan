@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -13,6 +13,10 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   const home = mkdtempSync(join(tmpdir(), "sinan-browser-"));
   process.env.HOME = home;
   process.env.PI_CODING_AGENT_DIR = join(home, "pi");
+  mkdirSync(process.env.PI_CODING_AGENT_DIR);
+  writeFileSync(join(process.env.PI_CODING_AGENT_DIR, "models.json"), JSON.stringify({ providers: {
+    fixture: { baseUrl: "http://127.0.0.1:1", api: "openai-completions", apiKey: "fixture", models: [{ id: "local" }] },
+  } }));
   const root = join(home, "harbor-pavilion");
   mkdirSync(root);
   initProject(root);
@@ -42,6 +46,35 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   assert.match(status, /choose Check the canopy/);
   await page.reload();
   await page.getByText("Check the canopy", { exact: true }).first().waitFor();
+  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.getByText("New job", { exact: true }).first().click();
+  await page.getByLabel("Name", { exact: true }).fill("Analyze");
+  await page.getByLabel("ID", { exact: true }).fill("analyze");
+  await page.getByLabel("Import skill").setInputFiles({ name: "skill.md", mimeType: "text/markdown", buffer: Buffer.from("Study the text") });
+  await page.getByLabel("Outcomes").fill("yes\nno");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText("Analyze", { exact: true }).click();
+  assert.equal(await page.getByLabel("Job skill").inputValue(), "Study the text");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByText("Build", { exact: true }).first().click();
+  assert.ok(await page.getByText("Delete", { exact: true }).isDisabled());
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page.getByText("New agent", { exact: true }).first().click();
+  await page.getByLabel("Name", { exact: true }).fill("Scout");
+  await page.getByLabel("ID", { exact: true }).fill("scout");
+  await page.getByRole("combobox", { name: /Model/ }).selectOption({ label: "fixture/local" });
+  await page.getByLabel("read", { exact: true }).check();
+  await page.getByLabel("Description", { exact: true }).fill("Plans changes");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText("Plans changes").waitFor();
+  const second = join(home, "second");
+  mkdirSync(second);
+  initProject(second);
+  const { readLibrary } = await import("../dist/library.js");
+  assert.ok(readLibrary().agents.some((a) => a.id === "scout"));
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await page.getByLabel("Search workflows").fill("Plan");
+  await page.getByText("Plan, build and review", { exact: true }).waitFor();
   await page.setViewportSize({ width: 375, height: 740 });
   await page.reload();
   await page.getByLabel("Describe the task").waitFor();

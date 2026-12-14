@@ -60,6 +60,18 @@ header { min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--gri
 .blocked, .waiting, .confirm, .choose, .question { background: var(--gold); }
 .failure, .cancelled { background: var(--red); }
 .error { color: var(--red); padding: 12px; overflow-wrap: anywhere; }
+.library { padding: 16px; }
+.toolbar { margin-bottom: 14px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(240px,100%),1fr)); gap: 12px; }
+.tile, .empty { min-height: 130px; padding: 12px; overflow-wrap: anywhere; }
+.tile { flex-direction: column; align-items: stretch; text-align: left; gap: 5px; }
+.tile strong { color: var(--text); }
+.tile svg { color: var(--teal); }
+.tile small:last-child { margin-top: auto; }
+.empty { border: 1px dashed var(--wire); justify-content: center; flex-direction: column; background: none; }
+.editor { max-width: 680px; margin: auto; }
+.editor fieldset { min-width: 0; max-height: 225px; overflow-y: auto; }
+.editor label { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 759px) {
   aside { position: fixed; inset: 0 auto 0 0; z-index: 20; width: min(90vw, 322px); }
   .composer .row.wrap { gap: 10px; }

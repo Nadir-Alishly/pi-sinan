@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowUp, Bot, CheckSquare, Folder, House, PanelLeft, Search, Settings2, Workflow } from "lucide-react";
+import { ArrowUp, Bot, CheckSquare, Folder, House, FileText, PanelLeft, Search, Settings2, Workflow } from "lucide-react";
 import { command, events, modes, type Choices, type Summary } from "./api";
 import type { Task } from "../src/tasks.js";
+import { LibraryPage } from "./library";
 import "./style.css";
 
-const pages = { Home: House, Tasks: CheckSquare, Settings: Settings2 };
+const pages = { Home: House, Tasks: CheckSquare, Workflows: Workflow, Jobs: FileText, Agents: Bot, Settings: Settings2 };
 type Page = keyof typeof pages;
 
 function workflowOptions(data: Choices) {
@@ -115,6 +116,7 @@ function App() {
     <main><header className="row">{collapsed && <button aria-label="Expand sidebar" onClick={() => collapse(false)}><PanelLeft/></button>}<Icon/>{page}</header>
       {error && <div className="error row" role="alert">{error}<button className="push" onClick={() => warn("")}>Dismiss</button></div>}
       {!online && <p role="status">{data ? "Disconnected. Reconnecting…" : "Connecting to Sinan… Open /sinan in Pi if this persists."}</p>}
+      {data && (page === "Jobs" || page === "Agents" || page === "Workflows") && <div className="library"><LibraryPage key={page} section={page}/></div>}
       {data && <div className="content">
         {page === "Home" && <><Composer data={data} open={open}/><section><h3>Recent</h3>{tasks.length ? <TaskRows tasks={tasks.slice(0, 3)} open={open}/> : <p>No tasks yet. Start one above.</p>}</section></>}
         {page === "Tasks" && (active ? <Selection key={selected} task={active} data={data}/> : <section><h2>Tasks</h2>{!tasks.length && <p>No tasks yet.</p>}<TaskRows tasks={tasks} open={open}/></section>)}

@@ -2,10 +2,10 @@ import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import type { Agent, Resources } from "./definitions.js";
+import { validate, workflow, type Agent, type Resources } from "./definitions.js";
 import { automatic, proposal, resolveQuestion, unattended, workspaceStamp, type Question } from "./recovery.js";
 import { ended, reconcile, tasks } from "./lifecycle.js";
-import { atomicWrite, readLibrary } from "./library.js";
+import { atomicWrite, changeDefinition, readLibrary, revision } from "./library.js";
 import { begin, extendReturn, finish, loadRun, placement, refresh, saveRun, type Attempt } from "./engine.js";
 import { checkReport, jobPrompt, storeReport } from "./reports.js";
 import { schedule, type Work } from "./scheduler.js";
@@ -261,6 +261,21 @@ export class Service {
       const run = this.active.get(task.id)?.run;
       return { ...task, status: run?.paused && !ended(run) ? (run.attempts.some((a) => a.state === "active") ? "pausing" : "paused") : run?.status ?? task.status };
     });
+    if (cmd.action === "saveDefinition") {
+      const kind = z.enum(["agents", "jobs", "workflows"]).parse(cmd.kind);
+      changeDefinition(kind, z.string().parse(cmd.id), cmd.value, z.string().optional().parse(cmd.previous));
+      this.notify();
+      return { ok: true };
+    }
+    if (cmd.action === "library" || cmd.action === "validate") {
+      const lib = readLibrary();
+      const resources = await this.resources();
+      if (cmd.action === "validate") return validate(workflow.parse(cmd.value), lib, resources);
+      const versions = Object.fromEntries(Object.entries(lib).map(([kind, values]) => [kind,
+        Object.fromEntries(values.map((item: { id: string }) => [item.id, revision(item)]))]));
+      const errors = Object.fromEntries(lib.workflows.map((w) => [w.id, validate(w, lib, resources)]));
+      return { ...lib, versions, errors, resources: { ...resources, skills: Object.keys(resources.skills) } };
+    }
     if (cmd.action === "settings") {
       const prefs = settingsSchema.parse(cmd.settings);
       saveSettings(this.root, { ...prefs, confirmedStarter: settings(this.root).confirmedStarter });
