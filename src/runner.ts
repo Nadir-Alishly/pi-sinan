@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { Service } from "./service.js";
 import { join } from "node:path";
@@ -19,8 +19,20 @@ const status = { root, pid: process.pid };
 const server = createServer(async (req, res) => {
   const { origin, authorization } = req.headers;
   res.setHeader("Cache-Control", "no-store");
-  if (req.headers.host !== `${host}:${port}` || (origin && origin !== `http://${host}:${port}`)
-      || authorization !== `Bearer ${token}`) {
+  if (req.headers.host !== `${host}:${port}` || (origin && origin !== `http://${host}:${port}`)) {
+    res.writeHead(403).end();
+    return;
+  }
+  if (req.method === "GET" && (req.url === "/" || /^\/assets\/[\w.-]+\.(js|css)$/.test(req.url ?? ""))) {
+    const asset = new URL(`./web${req.url === "/" ? "/index.html" : req.url}`, import.meta.url);
+    if (!existsSync(asset)) { res.writeHead(404).end(); return; }
+    res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Content-Type", req.url === "/" ? "text/html" : req.url?.endsWith(".js") ? "text/javascript" : "text/css");
+    res.end(readFileSync(asset));
+    return;
+  }
+  if (authorization !== `Bearer ${token}`) {
     res.writeHead(403).end();
     return;
   }

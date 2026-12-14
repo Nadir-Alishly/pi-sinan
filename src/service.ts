@@ -10,7 +10,7 @@ import { begin, extendReturn, finish, loadRun, placement, refresh, saveRun, type
 import { checkReport, jobPrompt, storeReport } from "./reports.js";
 import { schedule, type Work } from "./scheduler.js";
 import { openSession, runTurn, type loadSdk, type SessionConfig } from "./session.js";
-import { finishSelection, prepare, settings, taskPath, type Snapshot, type Task } from "./tasks.js";
+import { finishSelection, prepare, saveSettings, settings, settingsSchema, taskPath, type Snapshot, type Task } from "./tasks.js";
 
 interface Execution extends Work {
   task: Task;
@@ -261,9 +261,15 @@ export class Service {
       const run = this.active.get(task.id)?.run;
       return { ...task, status: run?.paused && !ended(run) ? (run.attempts.some((a) => a.state === "active") ? "pausing" : "paused") : run?.status ?? task.status };
     });
+    if (cmd.action === "settings") {
+      const prefs = settingsSchema.parse(cmd.settings);
+      saveSettings(this.root, { ...prefs, confirmedStarter: settings(this.root).confirmedStarter });
+      this.notify();
+      return { ok: true };
+    }
     if (cmd.action === "choices") {
       const lib = readLibrary();
-      return { workflows: lib.workflows, agents: lib.agents, prefs: settings(this.root) };
+      return { root: this.root, workflows: lib.workflows, agents: lib.agents, prefs: settings(this.root) };
     }
     const task = z.uuid().parse(cmd.task);
     if (["pause", "resume", "cancel", "delete"].includes(cmd.action)) {

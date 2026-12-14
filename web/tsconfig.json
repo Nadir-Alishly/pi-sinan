@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "rootDir": "..", "module": "ESNext", "moduleResolution": "Bundler", "jsx": "react-jsx", "noEmit": true },
+  "include": ["*.ts", "*.tsx"]
+}
