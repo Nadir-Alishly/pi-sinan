@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { taskCommand } from "./commands.js";
 import { connect } from "./client.js";
 import { installStarter } from "./library.js";
 import { initProject } from "./project.js";
@@ -13,12 +14,20 @@ export default function sinan(pi: ExtensionAPI) {
         ctx.ui.notify(`Sinan initialized in ${root}/.sinan`, "info");
         return;
       }
-      if (args.trim() === "status") {
+      if (/^(new|status|answer|pause|resume|cancel)(\s|$)/.test(args.trim())) {
         const runner = await connect(ctx.cwd);
-        ctx.ui.notify(`Sinan runner ${runner.pid} active in ${runner.root}`, "info");
+        await taskCommand(args, ctx.ui, async (cmd) => {
+          const response = await fetch(`${runner.origin}/command`, {
+            method: "POST", redirect: "error", body: JSON.stringify(cmd),
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${runner.token}` },
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error);
+          return data;
+        });
         return;
       }
-      ctx.ui.notify("/sinan init — initialize this directory\n/sinan status — connect to the runner\n/sinan help — show this list", "info");
+      ctx.ui.notify("/sinan init — initialize this directory\n/sinan new [request]\n/sinan status|answer|pause|resume|cancel [task-id]\n/sinan help — show this list", "info");
     },
   });
 }

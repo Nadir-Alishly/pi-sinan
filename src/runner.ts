@@ -40,7 +40,11 @@ const server = createServer(async (req, res) => {
         body += chunk;
         if (body.length > 1_000_000) throw new Error("Command too large");
       }
-      service ??= pi.ModelRuntime.create().then((runtime) => new Service(root, pi, runtime, notify));
+      service ??= pi.ModelRuntime.create().then((runtime) => {
+        const service = new Service(root, pi, runtime, notify);
+        service.restore();
+        return service;
+      });
       const result = await (await service).command(JSON.parse(body));
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
     } catch (error) {

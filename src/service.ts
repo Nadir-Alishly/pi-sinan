@@ -1,10 +1,12 @@
 import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { Agent, Resources } from "./definitions.js";
 import { automatic, proposal, resolveQuestion, unattended, workspaceStamp, type Question } from "./recovery.js";
-import { begin, extendReturn, finish, placement, refresh, saveRun, type Attempt } from "./engine.js";
+import { ended, reconcile, tasks } from "./lifecycle.js";
+import { atomicWrite, readLibrary } from "./library.js";
+import { begin, extendReturn, finish, loadRun, placement, refresh, saveRun, type Attempt } from "./engine.js";
 import { checkReport, jobPrompt, storeReport } from "./reports.js";
 import { schedule, type Work } from "./scheduler.js";
 import { openSession, runTurn, type loadSdk, type SessionConfig } from "./session.js";
@@ -15,6 +17,7 @@ interface Execution extends Work {
   dir: string;
   snapshot: Snapshot;
   advising?: boolean;
+  supervising?: boolean;
 }
 
 type SDK = Awaited<ReturnType<typeof loadSdk>>;
@@ -23,6 +26,22 @@ export class Service {
   readonly active = new Map<string, Execution>();
   readonly sessions = new Map<string, AgentSession>();
   constructor(readonly root: string, readonly pi: SDK, readonly runtime: ModelRuntime, readonly notify: () => void) {}
+
+  restore() {
+    for (const task of tasks(this.root)) {
+      if (task.status !== "ready" || this.active.has(task.id)) continue;
+      const dir = taskPath(this.root, task.id);
+      if (!existsSync(join(dir, "run.json"))) { this.launch(task); continue; }
+      const snapshot: Snapshot = JSON.parse(readFileSync(join(dir, "snapshot.json"), "utf8"));
+      const run = loadRun(dir);
+      reconcile(dir, run);
+      const work = { task, dir, snapshot, agents: snapshot.agents, run, paused: run.paused || !run.supervised };
+      this.active.set(task.id, work);
+      this.persist(work);
+      if (!ended(run) && !run.supervised && !run.paused) void this.supervise(work);
+    }
+    this.pump();
+  }
 
   async resources(): Promise<Resources> {
     const models = (await this.runtime.getAvailable()).map(({ provider, id }) => ({ provider, id }));
@@ -36,6 +55,10 @@ export class Service {
       ...agent, role, root: this.root, taskDir: dir, agent: agent.id,
       skills: agent.skills.map((s) => skills[s]),
     });
+    if ([...this.active.values()].some((w) => w.dir === dir && w.run.status === "cancelled")) {
+      session.dispose();
+      throw new Error("Task cancelled");
+    }
     const key = `${dir}:${role}:${agent.id}`;
     this.sessions.set(key, session);
     try {
@@ -76,21 +99,29 @@ export class Service {
   }
 
   async supervise(work: Execution) {
+    if (work.supervising) return;
+    work.supervising = true;
     const { snapshot, dir } = work;
     const supervisor = snapshot.agents.find((a) => a.id === snapshot.workflow.orchestrator)!;
     try {
       await this.turn(dir, "supervisor", { ...supervisor, tools: [] },
         `Read this workflow before dispatch. Summarize its routing, joins, returns and human checkpoints. Do not perform any jobs.\n${JSON.stringify(snapshot.workflow)}`, snapshot.skills);
-      work.paused = false;
+      if (ended(work.run)) return;
+      work.run.supervised = true;
+      work.paused = work.run.paused;
+      refresh(work.run);
     } catch (error) {
+      if (ended(work.run)) return;
+      work.run.paused = true;
       work.run.reason = `Supervisor could not start: ${String(error)}`;
       work.run.status = "blocked";
-    }
+    } finally { work.supervising = false; }
     this.persist(work);
     this.pump();
   }
 
   persist(work: Execution) {
+    if (ended(work.run)) work.run.endedAt ??= Date.now();
     const records = join(work.dir, "attempts");
     mkdirSync(records, { recursive: true, mode: 0o700 });
     for (const a of work.run.attempts) {
@@ -103,7 +134,7 @@ export class Service {
 
   pump() {
     for (const work of this.active.values()) {
-      if (work.paused) continue;
+      if (work.paused || ended(work.run) || work.run.status === "draining") continue;
       if (work.task.mode === "persistent" && work.run.attempts.some((a) => a.state === "question" && !a.question)) {
         unattended(work.run, work.task.mode);
         this.persist(work);
@@ -124,7 +155,7 @@ export class Service {
     try {
       const prompt = `Supervise without doing the job. For clarification, answer only from known facts or ask the user. For incidents propose retry, reassign to a listed agent, skip via a forward outcome, or ask if uncertain. Return JSON {"action":"answer|ask|retry|reassign|skip","reason":"answer or concrete recovery instructions","agent":"optional id","outcome":"optional route"}.\n${JSON.stringify({ request: work.task.request, attempt: a, agents: work.agents.map((agent) => agent.id) })}`;
       const raw = await this.turn(work.dir, "supervisor", { ...supervisor, tools: [] }, prompt, work.snapshot.skills);
-      if (a.question !== q || a.stale) return;
+      if (a.question !== q || a.stale || ended(work.run)) return;
       const p = proposal.parse(JSON.parse(raw));
       q.suggestion = p;
       const node = placement(work.run, a);
@@ -161,6 +192,7 @@ export class Service {
       const instruction = attempt.history?.at(-1)?.reason;
       const prompt = jobPrompt(dir, run, attempt, job.skill) + (instruction ? `\nResume: ${instruction}` : "");
       const response = await this.turn(dir, "worker", agent, prompt, snapshot.skills, attempt.id);
+      if (run.status === "cancelled") return;
       if (/^\s*\{\s*"question"\s*:/.test(response)) {
         const { question } = z.object({ question: z.string().trim().min(1) }).strict().parse(JSON.parse(response));
         this.suspend(work, attempt, { kind: "clarification", text: question, workspace: workspaceStamp(this.root) });
@@ -175,7 +207,7 @@ export class Service {
       }
       finish(run, attempt.id, storeReport(dir, attempt, report));
     } catch (error) {
-      this.suspend(work, attempt, { kind: "incident", text: String(error) });
+      if (run.status !== "cancelled") this.suspend(work, attempt, { kind: "incident", text: String(error) });
     } finally {
       this.persist(work);
       this.pump();
@@ -191,10 +223,54 @@ export class Service {
     this.pump();
   }
 
+  async control(task: string, action: string) {
+    const work = this.active.get(task);
+    const dir = taskPath(this.root, task);
+    if (action === "delete") {
+      if (work && (!ended(work.run) || work.advising || work.supervising)) throw new Error("Stop the task before deletion");
+      this.active.delete(task);
+      rmSync(dir, { recursive: true });
+      this.notify();
+      return;
+    }
+    if (!work) {
+      if (action !== "cancel") throw new Error("Task is not running");
+      const file = join(dir, "task.json");
+      atomicWrite(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), status: "cancelled" }));
+      this.notify();
+      return;
+    }
+    if (ended(work.run)) throw new Error("Task already ended");
+    work.run.paused = action !== "resume";
+    work.paused = work.run.paused || !work.run.supervised;
+    if (action === "cancel") {
+      work.run.status = "cancelled";
+      work.run.reason = "Cancelled. Partial changes may remain.";
+      this.persist(work);
+      await Promise.all([...this.sessions].filter(([key]) => key.startsWith(`${dir}:`)).map(([, session]) => session.abort()));
+      for (const a of work.run.attempts) if (a.state !== "done") a.state = "cancelled";
+    } else if (action === "resume" && !work.run.supervised) void this.supervise(work);
+    this.persist(work);
+    this.pump();
+  }
+
   async command(value: unknown) {
     const cmd = z.object({ action: z.string(), task: z.string().optional() }).passthrough().parse(value);
     if (cmd.action === "create") return this.create(cmd.request);
+    if (cmd.action === "list") return tasks(this.root).map((task) => {
+      const run = this.active.get(task.id)?.run;
+      return { ...task, status: run?.paused && !ended(run) ? (run.attempts.some((a) => a.state === "active") ? "pausing" : "paused") : run?.status ?? task.status };
+    });
+    if (cmd.action === "choices") {
+      const lib = readLibrary();
+      return { workflows: lib.workflows, agents: lib.agents, prefs: settings(this.root) };
+    }
     const task = z.uuid().parse(cmd.task);
+    if (["pause", "resume", "cancel", "delete"].includes(cmd.action)) {
+      await this.control(task, cmd.action);
+      return { ok: true };
+    }
+    if (this.active.has(task) && ended(this.active.get(task)!.run) && cmd.action !== "inspect") throw new Error("Task already ended");
     if (cmd.action === "select") return this.select(task, z.string().parse(cmd.answer));
     if (cmd.action === "resolve" || cmd.action === "extend") {
       const work = this.active.get(task);

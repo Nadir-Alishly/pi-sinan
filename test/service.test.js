@@ -9,9 +9,12 @@ import * as pi from "@earendil-works/pi-coding-agent";
 import { initProject } from "../dist/project.js";
 import { installStarter } from "../dist/library.js";
 import { Service } from "../dist/service.js";
+import { taskCommand } from "../dist/commands.js";
+import { saveRun } from "../dist/engine.js";
+import { saveSettings } from "../dist/tasks.js";
 import { taskPath } from "../dist/tasks.js";
 
-async function fixture(t, replies, mode = "ask") {
+async function fixture(t, replies, mode = "ask", viaPi = false) {
   const home = mkdtempSync(join(tmpdir(), "sinan-run-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   process.env.HOME = home;
@@ -39,9 +42,17 @@ async function fixture(t, replies, mode = "ask") {
     },
   });
   const service = new Service(root, pi, runtime, () => {});
-  const task = await service.command({ action: "create", request: { workflow: "starter", text: "Test", mode } });
-  assert.equal(task.status, "confirm");
-  await service.command({ action: "select", task: task.id, answer: task.confirmation });
+  let task;
+  if (viaPi) {
+    saveSettings(root, { workflow: "starter", mode });
+    const ui = { confirm: async () => true, notify() {} };
+    await taskCommand("new Test", ui, (cmd) => service.command(cmd));
+    [task] = await service.command({ action: "list" });
+  } else {
+    task = await service.command({ action: "create", request: { workflow: "starter", text: "Test", mode } });
+    assert.equal(task.status, "confirm");
+    await service.command({ action: "select", task: task.id, answer: task.confirmation });
+  }
   const inspect = () => service.command({ action: "inspect", task: task.id });
   for (let i = 0; i < 300 && ((await inspect()).run.status === "running" || service.active.get(task.id).advising); i++) await delay(10);
   return { service, task, prompts, run: (await inspect()).run, dir: taskPath(root, task.id) };
@@ -72,6 +83,39 @@ test("an invalid correction stops without repeating the job", async (t) => {
   assert.equal(prompts.length, 4);
   assert.match(prompts.at(-1), /Supervise without doing the job/);
   assert.equal(run.attempts.length, 2);
+});
+
+test("Pi starts the starter and can answer a persisted decision after reconnect", async (t) => {
+  const { service, task } = await fixture(t, ["Ready", planned, ready, approved], "ask", true);
+  const next = new Service(service.root, pi, service.runtime, () => {});
+  next.restore();
+  const ui = { select: async () => "accept", input: async () => "Approved", notify() {} };
+  const send = (cmd) => next.command(cmd);
+  await taskCommand(`pause ${task.id}`, ui, send);
+  assert.equal((await send({ action: "list" }))[0].status, "paused");
+  await taskCommand(`resume ${task.id}`, ui, send);
+  await taskCommand(`answer ${task.id}`, ui, send);
+  assert.equal((await send({ action: "list" }))[0].status, "success");
+});
+
+test("interrupted writes require reconciliation, and cancelling keeps files and history", async (t) => {
+  const { service, task, run, dir } = await fixture(t, ["Ready", planned, ready, approved]);
+  const partial = join(service.root, "partial.txt");
+  writeFileSync(partial, "work in progress");
+  run.attempts.push({ id: run.attempts.length + 1, state: "active", node: "build", inputs: [2] });
+  run.status = "running";
+  saveRun(dir, run);
+  const next = new Service(service.root, pi, service.runtime, () => {});
+  next.restore();
+  const inspect = () => next.command({ action: "inspect", task: task.id });
+  const recovered = (await inspect()).run;
+  assert.equal(recovered.status, "blocked");
+  assert.equal(recovered.attempts.at(-1).question.kind, "interrupted");
+  assert.equal(next.sessions.size, 0);
+  await next.command({ action: "cancel", task: task.id });
+  assert.equal((await inspect()).run.status, "cancelled");
+  assert.equal(readFileSync(partial, "utf8"), "work in progress");
+  assert.match(readFileSync(join(dir, "run.json"), "utf8"), /Interrupted/);
 });
 
 test("Auto retries a routine incident only once", async (t) => {

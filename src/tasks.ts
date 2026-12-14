@@ -47,7 +47,7 @@ export interface Task {
   request: Request;
   mode: Settings["mode"];
   selection: Selection;
-  status: "selecting" | "choose" | "confirm" | "ready";
+  status: "selecting" | "choose" | "confirm" | "ready" | "cancelled";
   confirmation?: string;
 }
 
@@ -87,6 +87,10 @@ export async function prepare(root: string, input: unknown, resources: Resources
         task.selection = { reason: "Automatic selection failed. Choose a workflow." };
       }
     }
+  }
+  if (choice === "auto") {
+    const saved: Task = JSON.parse(readFileSync(join(dir, "task.json"), "utf8"));
+    if (saved.status === "cancelled") return saved;
   }
   return finishSelection(root, task, resources);
 }

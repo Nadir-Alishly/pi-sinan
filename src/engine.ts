@@ -15,7 +15,7 @@ export interface Attempt {
   id: number;
   node: string;
   inputs: number[];
-  state: "queued" | "active" | "question" | "done";
+  state: "queued" | "active" | "question" | "done" | "cancelled";
   result?: Result;
   stale?: number;
   replaces?: number;
@@ -29,7 +29,10 @@ export interface Attempt {
 export interface Run {
   flow: Workflow;
   attempts: Attempt[];
-  status: "running" | "waiting" | "blocked" | "draining" | "failure" | "success";
+  status: "running" | "waiting" | "blocked" | "draining" | "failure" | "success" | "cancelled";
+  supervised?: boolean;
+  paused?: boolean;
+  endedAt?: number;
   reason?: string;
   heldReturns?: { target: number; feedback: number[] }[];
   returnLimits?: Record<string, number>;
