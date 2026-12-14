@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { validate, workflow, type Agent, type Resources } from "./definitions.js";
 import { automatic, proposal, resolveQuestion, unattended, workspaceStamp, type Question } from "./recovery.js";
+import { projectUsage, taskUsage } from "./usage.js";
 import { activity, documents } from "./inspect.js";
 import { ended, reconcile, tasks } from "./lifecycle.js";
 import { atomicWrite, changeDefinition, readLibrary, revision } from "./library.js";
@@ -65,7 +66,9 @@ export class Service {
     try {
       return await runTurn(session, prompt, (event) => {
         if (!["message_end", "tool_execution_start", "tool_execution_end", "agent_settled"].includes(event.type)) return;
-        appendFileSync(join(dir, "activity.jsonl"), JSON.stringify({ time: Date.now(), role, agent: agent.id, attempt, event }) + "\n", { mode: 0o600 });
+        const priced = event.type === "message_end" && event.message.role === "assistant" &&
+          Object.values(session.model?.cost ?? {}).some((v) => typeof v === "number" && v > 0);
+        appendFileSync(join(dir, "activity.jsonl"), JSON.stringify({ time: Date.now(), role, agent: agent.id, attempt, priced, event }) + "\n", { mode: 0o600 });
         this.notify();
       });
     } finally {
@@ -257,6 +260,7 @@ export class Service {
 
   async command(value: unknown) {
     const cmd = z.object({ action: z.string(), task: z.string().optional() }).passthrough().parse(value);
+    if (cmd.action === "usage") return projectUsage(this.root);
     if (cmd.action === "create") return this.create(cmd.request);
     if (cmd.action === "list") return tasks(this.root).map((task) => {
       const run = this.active.get(task.id)?.run;
@@ -307,6 +311,6 @@ export class Service {
     const dir = taskPath(this.root, task);
     const run = this.active.get(task)?.run;
     return { task: JSON.parse(readFileSync(join(dir, "task.json"), "utf8")), run,
-      activity: activity(dir), documents: run ? documents(dir, run) : {} };
+      usage: taskUsage(dir), activity: activity(dir), documents: run ? documents(dir, run) : {} };
   }
 }

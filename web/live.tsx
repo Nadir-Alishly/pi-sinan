@@ -4,8 +4,11 @@ import type { Run, Attempt } from "../src/engine.js";
 import type { Activity } from "../src/inspect.js";
 import { command, modes, type Summary } from "./api";
 import { Graph } from "./graph";
+import type { Usage } from "../src/usage.js";
+import { totals } from "../src/totals.js";
+import { money } from "./usage";
 
-interface Details { run: Run; activity: Activity[]; documents: Record<string, string> }
+interface Details { run: Run; usage: Usage[]; activity: Activity[]; documents: Record<string, string> }
 
 function elapsed(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -77,6 +80,7 @@ export function Live({ task, back }: { task: Summary; back: () => void }) {
   }, [terminal]);
   if (!details) return <p>Loading run…</p>;
   const { run, activity } = details;
+  const usage = totals(details.usage);
   const jobs = run?.flow.nodes.filter((n) => n.kind === "job") ?? [];
   const done = jobs.filter((n) => run.attempts.some((a) => a.node === n.id && !a.stale && !a.skipped && a.state === "done"));
   const paused = ["paused", "pausing"].includes(task.status);
@@ -84,7 +88,7 @@ export function Live({ task, back }: { task: Summary; back: () => void }) {
   const control = (action: string) => command(action, { task: task.id });
   return <div className="stack live">
     <div className="row wrap"><h2>{task.request.text}</h2><i className={`dot ${task.status}`}/>{task.status}
-      <code className="push">{done.length} of {jobs.length} jobs · {elapsed((run?.endedAt ?? now) - task.created)}</code>
+      <code className="push">{done.length} of {jobs.length} jobs · {elapsed((run?.endedAt ?? now) - task.created)} · {usage.tokens} tokens · {money(usage.cost)}</code>
       {!terminal ? <><button onClick={() => control(paused ? "resume" : "pause")}>{paused ? <Play/> : <Pause/>}{paused ? "Resume" : "Pause"}</button>
         <button onClick={() => { if (confirm("Stop workers? Partial changes will remain.")) void control("cancel"); }}><Square/>Abort</button></> :
         <button onClick={async () => { if (confirm("Delete this task and all local history?")) { await control("delete"); back(); } }}>Delete history</button>}

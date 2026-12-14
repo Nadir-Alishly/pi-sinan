@@ -137,6 +137,12 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.getByText(/build · done · superseded/).first().waitFor();
   await page.getByRole("button", { name: "accept", exact: true }).click();
   await page.getByText(/Project default.*success/).waitFor();
+  await page.getByText(/tokens · Cost unavailable/).waitFor();
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByRole("button", { name: "Year", exact: true }).click();
+  await page.getByRole("heading", { name: "Cost unavailable" }).waitFor();
+  assert.equal(await page.locator(".bucket").count(), 12);
+  await page.getByText("supervisor (supervisor)", { exact: false }).first().waitFor();
   await page.setViewportSize({ width: 375, height: 740 });
   await page.reload();
   await page.getByLabel("Describe the task").waitFor();

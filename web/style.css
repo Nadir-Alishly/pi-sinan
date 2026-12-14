@@ -70,6 +70,12 @@ header { min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--gri
 .tile small:last-child { margin-top: auto; }
 .empty { border: 1px dashed var(--wire); justify-content: center; flex-direction: column; background: none; }
 .editor { max-width: 680px; margin: auto; }
+.usage { margin-top: 24px; }
+.usage .card { margin-top: 8px; }
+.chart { display: flex; gap: 6px; align-items: end; overflow-x: auto; }
+.bucket { display: flex; flex-direction: column; flex: 1; align-items: center; min-width: 38px; }
+.bucket div { width: min(28px, 100%); }
+.bucket small { white-space: nowrap; font-size: 11px; margin: 4px 0; }
 .live { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
 .live .tile { min-height: 96px; }
 .live details { min-width: 0; border-bottom: 1px solid var(--grid); padding: 5px; }
