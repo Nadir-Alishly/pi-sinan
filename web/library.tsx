@@ -6,6 +6,7 @@ import { command } from "./api";
 import { GraphEditor } from "./graph";
 
 export interface Catalog extends Library {
+  manualRoutes?: boolean;
   versions: Record<keyof Library, Record<string, string>>;
   errors: Record<string, string[]>;
   resources: Omit<Resources, "skills"> & { skills: string[] };
@@ -74,7 +75,7 @@ export function LibraryPage({ section: page }: { section: Section }) {
   const [saving, pending] = useState(false);
   useEffect(() => { void catalog().then(load); }, []);
   if (!data) return <p>Loading library…</p>;
-  const readOnly = page === "Jobs" && data.legacyJobs;
+  const readOnly = (page === "Jobs" && data.legacyJobs) || (page === "Workflows" && !data.manualRoutes);
   const Symbol = section === "Agents" ? Bot : section === "Jobs" ? FileText : section === "Types" ? Tags : Graph;
   function edit(value?: Item) {
     setPrevious(value ? data!.versions[kind][value.id] : undefined);
@@ -100,7 +101,7 @@ export function LibraryPage({ section: page }: { section: Section }) {
       <button type="button" className="push" onClick={() => set(undefined)}>Cancel</button>
       {previous && !readOnly && <button type="button" disabled={!!used?.length || (kind === "types" && item.id === general.id)} onClick={() => { if (confirm(`Delete ${item.name} globally?`)) void save(null); }}>Delete</button>}
       <button className="primary" disabled={saving || readOnly}>Save</button></div>
-    {readOnly && <p role="status">This older runner can only show jobs with the General type. After active tasks finish, restart the runner to edit jobs.</p>}
+    {readOnly && page === "Jobs" && <p role="status">This older runner can only show jobs with the General type. After active tasks finish, restart the runner to edit jobs.</p>}
     {"skill" in item ? <fieldset disabled={readOnly} className="stack jobFields">
       {fields}<JobFields types={data.types} item={item} set={set}/>
     </fieldset> : "nodes" in item ? <GraphEditor flow={item} data={data} set={set}>

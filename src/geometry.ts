@@ -60,15 +60,48 @@ function leg(a: Point, b: Point, boxes: Rect[]) {
   return detour(a, b, boxes);
 }
 
-export function route(source: Point, target: Point, nodes: Rect[]): Point[] {
+// A segment moves on one axis. Moving a corner moves both adjacent segments.
+export function adjust(points: Point[], index: number, bend: boolean, to: Point) {
+  const path = points.map((p) => ({ ...p }));
+  const last = path.length - 1;
+  for (const i of bend ? [index - 1, index] : [index]) {
+    const axis = points[i].x === points[i + 1].x ? "x" : "y";
+    path[i][axis] = path[i + 1][axis] = snap(to[axis]);
+  }
+  // Leave room for a right-angle turn at either fixed port.
+  if (path[last].y !== points[last].y) {
+    const x = Math.floor((points[last].x - 10) / grid) * grid;
+    path[last].x = x;
+    path.push({ x, y: points[last].y }, points[last]);
+  }
+  if (path[0].y !== points[0].y) {
+    const x = Math.ceil((points[0].x + 10) / grid) * grid;
+    path[0].x = x;
+    path.unshift(points[0], { x, y: points[0].y });
+  }
+  return simplify(path).slice(1, -1);
+}
+
+export function route(source: Point, target: Point, nodes: Rect[], bends: Point[] = []): Point[] {
   for (const gap of [10, 0]) {
     const start = { x: source.x + gap, y: source.y };
     const end = { x: target.x - gap, y: target.y };
     if (!clear(source, start, nodes) || !clear(end, target, nodes)) continue;
     const boxes = nodes.map((r) => ({ x: r.x - gap, y: r.y - gap, width: r.width + 2 * gap, height: r.height + 2 * gap }));
     if (!clear(start, start, boxes) || !clear(end, end, boxes)) continue;
-    const path = leg(start, end, boxes);
-    if (path) return simplify([source, ...path, target]);
+    const path = [source, start];
+    for (let i = 0; i < bends.length; i++) {
+      let p = bends[i];
+      // Keep port-adjacent turns level with their handles when a card moves or grows.
+      if (i === 0 && p.x === bends[1]?.x) p = { x: p.x, y: source.y };
+      if (i === bends.length - 1 && p.x === bends[i - 1]?.x) p = { x: p.x, y: target.y };
+      // A moved or resized card can cover a saved bend. Bypass it without losing the edit.
+      if (!clear(p, p, boxes)) continue;
+      const section = leg(path.at(-1)!, p, boxes);
+      if (section) path.push(...section.slice(1));
+    }
+    const tail = leg(path.at(-1)!, end, boxes);
+    if (tail) return simplify([...path, ...tail, target]);
   }
   return []; // A port buried under another card has no unobstructed route.
 }

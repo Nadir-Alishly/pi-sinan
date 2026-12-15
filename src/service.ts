@@ -109,7 +109,7 @@ export class Service {
     const supervisor = snapshot.agents.find((a) => a.id === snapshot.workflow.orchestrator)!;
     try {
       await this.turn(dir, "supervisor", { ...supervisor, tools: [] },
-        `Read this workflow before dispatch. Summarize its routing, joins, returns and human checkpoints. Do not perform any jobs.\n${JSON.stringify(snapshot.workflow)}`, snapshot.skills);
+        `Read this workflow before dispatch. Summarize its routing, joins, returns and human checkpoints. Do not perform any jobs.\n${JSON.stringify(snapshot.workflow, (key, value) => key === "bends" ? undefined : value)}`, snapshot.skills);
       if (ended(work.run)) return;
       work.run.supervised = true;
       work.paused = work.run.paused;
@@ -279,7 +279,7 @@ export class Service {
       const versions = Object.fromEntries(Object.entries(lib).map(([kind, values]) => [kind,
         Object.fromEntries(values.map((item: { id: string }) => [item.id, revision(item)]))]));
       const errors = Object.fromEntries(lib.workflows.map((w) => [w.id, validate(w, lib, resources)]));
-      return { ...lib, versions, errors, resources: { ...resources, skills: Object.keys(resources.skills) } };
+      return { ...lib, manualRoutes: true, versions, errors, resources: { ...resources, skills: Object.keys(resources.skills) } };
     }
     if (cmd.action === "settings") {
       const prefs = settingsSchema.parse(cmd.settings);

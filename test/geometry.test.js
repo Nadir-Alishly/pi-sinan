@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { route } from "../dist/geometry.js";
+import { adjust, route } from "../dist/geometry.js";
 
-function check(source, target, nodes) {
-  const path = route(source, target, nodes);
+function check(source, target, nodes, bends) {
+  const path = route(source, target, nodes, bends);
   assert.deepEqual(path[0], source);
   assert.deepEqual(path.at(-1), target);
   for (let i = 1; i < path.length; i++) {
@@ -30,6 +30,19 @@ test("orthogonal lines avoid intervening cards and recalculate after moves", () 
   middle.y = -40;
   check({ x: 801, y: 85 }, { x: -6, y: 35 }, nodes);
   check(from, { x: -6, y: 20 }, nodes);
+});
+
+test("adjusting a straight line leaves fixed ports, snaps bends and avoids new obstructions", () => {
+  const nodes = [left, right];
+  const bends = adjust([from, to], 0, false, { x: 0, y: 125 });
+  const path = check(from, to, nodes, bends);
+  assert.equal(path[2].y, 126);
+  assert.equal(path[3].y, 126);
+  const moved = adjust(path, 2, true, { x: 250, y: 153 });
+  assert.deepEqual(check(from, to, nodes, moved)[2], { x: 252, y: 162 });
+  const obstacle = { x: 235, y: 95, width: 210, height: 150 };
+  check(from, to, [...nodes, obstacle], moved);
+  assert.deepEqual(check(from, to, nodes, moved)[2], { x: 252, y: 162 });
 });
 
 test("narrow gaps stay connected but buried ports are reported", () => {

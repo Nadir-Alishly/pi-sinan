@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Bot, CheckCheck, Plus, Trash2, Unlink } from "lucide-react";
+import { Bot, CheckCheck, Plus, Route, Trash2, Unlink } from "lucide-react";
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodesInitialized, useReactFlow,
   useViewportStore, type Connection, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { Edge, Job, JobType, Placement, Workflow } from "../src/definitions.js";
-import { grid, snap } from "../src/geometry.js";
+import { grid, snap, type Point } from "../src/geometry.js";
 import { general } from "../src/job-types.js";
 import type { Run } from "../src/engine.js";
 import { command } from "./api";
@@ -44,7 +44,8 @@ function FitCanvas({ count }: { count: number }) {
   return null;
 }
 
-export function Graph({ flow, library, run, selected, select, update, connect }: {
+export function Graph({ flow, library, run, selected, select, update, connect, wire, selectWire, editEdge }: {
+  wire?: string; selectWire?: (id?: string) => void; editEdge?: (edge: Edge) => void;
   library: GraphLibrary;
   flow: Workflow; run?: Run; selected?: string; select: (id: string) => void;
   update?: (nodes: Placement[]) => void; connect?: (c: Connection) => void;
@@ -74,14 +75,18 @@ export function Graph({ flow, library, run, selected, select, update, connect }:
         {run && <span className="row"><i className={`dot ${state}`}/>{state ?? "waiting"}</span>}</div> } };
   });
   const edges = flow.edges.map((e) => {
-    const stroke = e.return ? "var(--red)" : "var(--muted)";
+    const active = e.id === wire;
+    const stroke = active ? "var(--teal)" : e.return ? "var(--red)" : "var(--muted)";
+    const save = active && editEdge ? (bends: Point[]) => editEdge({ ...e, bends: bends.length ? bends : undefined }) : undefined;
     const port = outputs.get(e.from)?.indexOf(e.outcome) ?? -1;
-    return { id: e.id, source: e.from, sourceHandle: port >= 0 ? String(port) : undefined, target: e.to, type: "wire", data: { boxes },
+    return { id: e.id, source: e.from, sourceHandle: port >= 0 ? String(port) : undefined, target: e.to, type: "wire",
+      selected: active, data: { boxes, bends: e.bends, save },
       label: port < 0 ? `${e.return ? "↩ " : ""}${e.outcome}` : e.return ? "↩" : undefined,
-      markerEnd: { type: MarkerType.ArrowClosed, color: stroke }, style: { stroke, strokeDasharray: e.return ? "6 4" : undefined },
+      markerEnd: { type: MarkerType.ArrowClosed, color: stroke }, style: { stroke, strokeWidth: active ? 2 : 1, strokeDasharray: e.return ? "6 4" : undefined },
       labelStyle: { fill: stroke }, labelBgStyle: { fill: "var(--canvas)" } };
   });
   return <div className="graph"><ReactFlow nodeTypes={nodeTypes} edgeTypes={edgeTypes} nodes={nodes} edges={edges} fitView minZoom={0.15} maxZoom={1.6}
+    elevateEdgesOnSelect={false} onEdgeClick={(_, e) => selectWire?.(e.id)} onPaneClick={() => selectWire?.()}
     snapToGrid={!!update} snapGrid={snapGrid} nodesDraggable={!!update} nodesConnectable={!!connect} onConnect={connect} onNodeClick={(_, n) => select(n.id)}
     onNodesChange={(changes) => {
       const resized = [...changes].filter((c) => c.type === "dimensions");
@@ -107,7 +112,13 @@ export function GraphEditor({ flow, data, set, children }: {
   const [tab, setTab] = useState("Workflow");
   const [validation, show] = useState<{ flow: Workflow; issues: string[] }>();
   const issues = validation?.flow === flow ? validation.issues : undefined;
-  function select(id: string) { setKey(id); setTab("Job"); }
+  const [wire, setWire] = useState<string>();
+  function select(id: string) { setKey(id); setTab("Job"); setWire(undefined); }
+  function selectWire(id?: string) {
+    const connection = flow.edges.find((e) => e.id === id);
+    if (connection) select(connection.from);
+    setWire(id);
+  }
   const node = flow.nodes.find((n) => n.id === key);
   const agents = data.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>);
   const outcomes = (n: Placement) => n.kind === "job" ? data.jobs.find((j) => j.id === n.job)?.outcomes ?? [] : n.kind === "decision" ? n.choices : n.kind === "start" ? ["start"] : [];
@@ -138,7 +149,9 @@ export function GraphEditor({ flow, data, set, children }: {
         <button key={k} type="button" aria-label={`Add ${k}`} onClick={() => add(k)}><Plus/>{k}</button>)}
       <button type="button" className="push" onClick={async () => show({ flow, issues: await command<string[]>("validate", { value: flow }) })}><CheckCheck/>Validate</button>
     </div>
-    <Graph flow={flow} library={data} selected={key} select={select} update={(nodes) => update({ nodes })} connect={({ source, target, sourceHandle }) => link(source, target, sourceHandle)}/>
+    <Graph flow={flow} library={data} selected={key} select={select} update={(nodes) => update({ nodes })}
+      wire={wire} selectWire={data.manualRoutes ? selectWire : undefined} editEdge={edge}
+      connect={({ source, target, sourceHandle }) => link(source, target, sourceHandle)}/>
     <section className="inspector">
       <div role="tablist" aria-label="Settings" className="row">
         {["Workflow", "Job"].map((name) => <button key={name} type="button" role="tab" id={`${name}-tab`} aria-controls={`${name}-settings`}
@@ -149,6 +162,7 @@ export function GraphEditor({ flow, data, set, children }: {
             setTab(next); document.getElementById(`${next}-tab`)?.focus();
           }}>{name}</button>)}
       </div>
+      {!data.manualRoutes && <div role="status"><p className="error">This older runner cannot save line adjustments. Restart it after active tasks finish to edit workflows.</p></div>}
       {issues && <div role="status">{issues.length ? issues.map((m) => <p key={m} className="error">{m}</p>) : "Ready to run"}</div>}
       <div role="tabpanel" id="Workflow-settings" aria-labelledby="Workflow-tab" hidden={tab !== "Workflow"}
         onInvalidCapture={() => flushSync(() => setTab("Workflow"))}>
@@ -191,6 +205,7 @@ export function GraphEditor({ flow, data, set, children }: {
         </>}
         {node && <div className="stack routes">
           {outcomes(node).length > 0 && <strong>Connections</strong>}
+          {data.manualRoutes && flow.edges.some((e) => e.from === key) && <small>Select a line to drag its segments and bends.</small>}
           {flow.edges.filter((e) => e.from === key).map((e) => <div className="route" key={e.id}>
             <select aria-label="Outcome" value={e.outcome} onChange={(v) => edge({ ...e, outcome: v.target.value })}>
               {[...new Set([e.outcome, ...outcomes(node)])].map((o) => <option key={o}>{o}</option>)}
@@ -200,6 +215,10 @@ export function GraphEditor({ flow, data, set, children }: {
             </select>
             <label className="row"><input type="checkbox" checked={!!e.return} onChange={(v) => edge({ ...e, return: v.target.checked })}/>Return</label>
             <button type="button" onClick={() => update({ edges: flow.edges.filter((v) => v !== e) })}><Unlink/>Disconnect</button>
+            {data.manualRoutes && <div className="row lineTools">
+              <button type="button" aria-pressed={wire === e.id} onClick={() => selectWire(wire === e.id ? undefined : e.id)}><Route/>Adjust line</button>
+              {e.bends?.length ? <button type="button" onClick={() => edge({ ...e, bends: undefined })}>Reset to automatic</button> : null}
+            </div>}
           </div>)}
           {outcomes(node).length > 0 && <label className="row">Connect to<select value="" onChange={(e) => link(key, e.target.value)}>
             <option value="">Select target…</option>{targets.map((target) => <option key={target.id}>{target.id}</option>)}

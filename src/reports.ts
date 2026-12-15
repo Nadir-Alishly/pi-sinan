@@ -12,7 +12,7 @@ const report = z.object({
 
 function routes(run: Run, a: Attempt) {
   const from = placement(run, a);
-  return run.flow.edges.filter((e) => e.from === a.node).map((edge) => {
+  return run.flow.edges.filter((e) => e.from === a.node).map(({ bends, ...edge }) => {
     const to = run.flow.nodes.find((n) => n.id === edge.to);
     return { ...edge, handoff: from.kind === "job" && to?.kind === "job" && from.agent !== to.agent };
   });

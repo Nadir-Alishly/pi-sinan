@@ -125,6 +125,8 @@ main:has(.studio) > .error { max-height: 16dvh; overflow: auto; flex-shrink: 0; 
 .routes { gap: 9px; }
 .route { display: grid; grid-template-columns: minmax(0, 1.6fr) auto minmax(0, 1fr); align-items: center; gap: 5px; border-bottom: 1px solid var(--grid); padding-bottom: 6px; font-size: 12px; }
 .route select { padding: 6px 3px; }
+.lineTools { grid-column: 1 / -1; justify-content: space-between; }
+.lineTools [aria-pressed=true] { color: var(--teal); }
 .route button { grid-column: 2 / 4; justify-self: end; padding-inline: 3px; font-size: 11px; }
 .agentDock { min-width: 0; padding: 0 12px 10px; border-top: 1px solid var(--grid); background: var(--surface); }
 .agentDock h3 { padding-left: 0; }
@@ -137,6 +139,16 @@ main:has(.studio) > .error { max-height: 16dvh; overflow: auto; flex-shrink: 0; 
 .agentDock small { font-size: 11px; }
 .graph { height: clamp(320px, 50vh, 650px); border: 1px solid var(--grid); border-radius: 8px; overflow: hidden; }
 .graph .react-flow { --xy-background-color: var(--canvas); --xy-node-background-color: var(--surface); --xy-node-color: var(--text); --xy-node-border: 1px solid var(--wire); --xy-node-border-radius: 8px; --xy-node-boxshadow-selected: 0 0 0 2px var(--blue); }
+.graph .react-flow__edgelabel-renderer { z-index: 1002; }
+.wireGrips { position: absolute; inset: 0; pointer-events: none; }
+.wireGrips .wireGrip { position: absolute; left: 0; top: 0; pointer-events: all; touch-action: none; width: 16px; height: 16px; min-height: 0; padding: 0; justify-content: center; background: transparent; }
+.wireGrip::after { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--teal); background: var(--canvas); }
+.wireGrip:hover::after, .wireGrip:focus-visible::after { background: var(--teal); }
+.wireGrip.bend { cursor: move; }
+.wireGrip.horizontal { cursor: ns-resize; }
+.wireGrip.vertical { cursor: ew-resize; }
+.wireGrip.horizontal::after { width: 12px; height: 4px; border-radius: 3px; }
+.wireGrip.vertical::after { width: 4px; height: 12px; border-radius: 3px; }
 .graph .react-flow__node { width: 195px; padding: 12px; }
 .graph .react-flow__controls { background: var(--surface); border: 1px solid var(--wire); border-radius: 6px; overflow: hidden; }
 .graph .react-flow__controls button { color: var(--text); background: var(--surface); border-color: var(--grid); padding: 5px; }
