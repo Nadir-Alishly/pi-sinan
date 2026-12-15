@@ -10,6 +10,16 @@ export interface Catalog extends Library {
   errors: Record<string, string[]>;
   resources: Omit<Resources, "skills"> & { skills: string[] };
 }
+async function catalog() {
+  const data = await command<Catalog>("library");
+  const legacyJobs = !data.types || !data.versions.types;
+  if (legacyJobs) {
+    data.types = [general];
+    for (const job of data.jobs) job.type = general.id;
+  }
+  return { ...data, legacyJobs };
+}
+
 const kinds = { Agents: "agents", Jobs: "jobs", Types: "types", Workflows: "workflows" } as const;
 type Section = keyof typeof kinds;
 type Item = Agent | Job | JobType | Workflow;
@@ -56,14 +66,15 @@ export function LibraryPage({ section: page }: { section: Section }) {
   const [section, switchTo] = useState(page);
   const kind = kinds[section];
   const singular = kind === "types" ? "job type" : kind.slice(0, -1);
-  const [data, load] = useState<Catalog>();
+  const [data, load] = useState<Awaited<ReturnType<typeof catalog>>>();
   const [item, set] = useState<Item>();
   const [previous, setPrevious] = useState<string>();
   const [filter, search] = useState("");
   const [category, choose] = useState("");
   const [saving, pending] = useState(false);
-  useEffect(() => { void command<Catalog>("library").then(load); }, []);
+  useEffect(() => { void catalog().then(load); }, []);
   if (!data) return <p>Loading library…</p>;
+  const readOnly = page === "Jobs" && data.legacyJobs;
   const Symbol = section === "Agents" ? Bot : section === "Jobs" ? FileText : section === "Types" ? Tags : Graph;
   function edit(value?: Item) {
     setPrevious(value ? data!.versions[kind][value.id] : undefined);
@@ -72,11 +83,11 @@ export function LibraryPage({ section: page }: { section: Section }) {
   const used = item && (kind === "types" ? data.jobs.filter((j) => j.type === item.id) : data.workflows.filter((w) => (kind === "agents" && w.orchestrator === item.id) ||
     w.nodes.some((n) => n.kind === "job" && (kind === "agents" ? n.agent : kind === "jobs" ? n.job : null) === item.id)));
   async function save(value: Item | null) {
-    if (!item || saving) return;
+    if (!item || saving || readOnly) return;
     pending(true);
     try {
       await command("saveDefinition", { kind, id: item.id, value, previous });
-      load(await command<Catalog>("library")); set(undefined);
+      load(await catalog()); set(undefined);
     } finally { pending(false); }
   }
   const fields = item && <>
@@ -87,9 +98,12 @@ export function LibraryPage({ section: page }: { section: Section }) {
   if (item) return <form className={`editor stack ${"nodes" in item ? "studio" : ""}`} onSubmit={(e) => { e.preventDefault(); void save(item); }}>
     <div className="row editorTitle"><h2>{"nodes" in item && item.name ? item.name : `${previous ? "Edit" : "New"} ${singular}`}</h2>
       <button type="button" className="push" onClick={() => set(undefined)}>Cancel</button>
-      {previous && <button type="button" disabled={!!used?.length || (kind === "types" && item.id === general.id)} onClick={() => { if (confirm(`Delete ${item.name} globally?`)) void save(null); }}>Delete</button>}
-      <button className="primary" disabled={saving}>Save</button></div>
-    {"nodes" in item ? <GraphEditor flow={item} data={data} set={set}>
+      {previous && !readOnly && <button type="button" disabled={!!used?.length || (kind === "types" && item.id === general.id)} onClick={() => { if (confirm(`Delete ${item.name} globally?`)) void save(null); }}>Delete</button>}
+      <button className="primary" disabled={saving || readOnly}>Save</button></div>
+    {readOnly && <p role="status">This older runner can only show jobs with the General type. After active tasks finish, restart the runner to edit jobs.</p>}
+    {"skill" in item ? <fieldset disabled={readOnly} className="stack jobFields">
+      {fields}<JobFields types={data.types} item={item} set={set}/>
+    </fieldset> : "nodes" in item ? <GraphEditor flow={item} data={data} set={set}>
       {fields}
       <label>Category<input value={item.category} onChange={(e) => set({ ...item, category: e.target.value })}/></label>
     </GraphEditor> : fields}
@@ -100,15 +114,14 @@ export function LibraryPage({ section: page }: { section: Section }) {
         <input type="radio" name="color" style={{ background: color }} checked={color === item.color} onChange={() => set({ ...item, color })}/>{name}
       </label>)}
     </fieldset>}
-    {"skill" in item && <JobFields types={data.types} item={item} set={set}/>}
   </form>;
   const rows = data[kind].filter((v) => `${v.name} ${v.id} ${v.description}`.toLowerCase().includes(filter.toLowerCase()) && (!category || ("category" in v && v.category === category)));
   return <>
     <div className="row wrap toolbar">
-      {page === "Jobs" && (["Jobs", "Types"] as const).map((s) => <button key={s} aria-pressed={s === section} onClick={() => { search(""); switchTo(s); }}>{s === "Jobs" ? "All jobs" : "Job types"}</button>)}
+      {page === "Jobs" && !readOnly && (["Jobs", "Types"] as const).map((s) => <button key={s} aria-pressed={s === section} onClick={() => { search(""); switchTo(s); }}>{s === "Jobs" ? "All jobs" : "Job types"}</button>)}
       {section === "Workflows" && ["", ...new Set(data.workflows.map((w) => w.category).filter(Boolean))].map((v) => <button key={v} aria-pressed={v === category} onClick={() => choose(v)}>{v || "All"}</button>)}
       <input className="push" type="search" placeholder={`Search ${kind}`} aria-label={`Search ${kind}`} value={filter} onChange={(e) => search(e.target.value)}/>
-      <button className="primary" onClick={() => edit()}><Plus/>New {singular}</button>
+      {!readOnly && <button className="primary" onClick={() => edit()}><Plus/>New {singular}</button>}
     </div>
     <h3>Global {kind} · {rows.length}</h3>
     <div className="grid">{rows.map((v) => {
@@ -118,6 +131,6 @@ export function LibraryPage({ section: page }: { section: Section }) {
       <small style={{ color: type?.color }}>{"category" in v ? v.category : "type" in v ? type?.name ?? `Missing: ${v.type}` : v.id}</small>
       <span>{v.description}</span>
       <small>{"nodes" in v ? `${v.nodes.filter((n) => n.kind === "job").length} jobs · ${data.errors[v.id].length ? "Draft" : "Ready"}` : "tools" in v ? `${v.model} · ${v.effort}` : "outcomes" in v ? v.outcomes.join(" · ") : `${data.jobs.filter((j) => j.type === v.id).length} jobs`}</small>
-    </button>; })}<button className="card empty" onClick={() => edit()}><Plus/>New {singular}</button></div>
+    </button>; })}{!readOnly && <button className="card empty" onClick={() => edit()}><Plus/>New {singular}</button>}</div>
   </>;
 }

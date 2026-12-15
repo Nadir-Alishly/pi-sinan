@@ -50,14 +50,14 @@ export function Graph({ flow, library, run, selected, select, update, connect }:
   const outputs = new Map<string, string[]>();
   const nodes: Node[] = flow.nodes.map((n, i) => {
     const a = run?.attempts.findLast((v) => v.node === n.id && !v.stale);
-    const job = n.kind === "job" && library.jobs.find((j) => j.id === n.job);
+    const job = n.kind === "job" && library.jobs?.find((j) => j.id === n.job);
     const type = job ? library.types?.find((t) => t.id === job.type) ?? general : undefined;
     if (job) outputs.set(n.id, job.outcomes);
     const title = job ? job.name : n.kind === "job" ? n.job ?? "Choose job" : n.kind === "decision" ? n.prompt || "Decision" : n.kind;
     const state = a?.skipped ? "skipped" : a?.state;
     return { id: n.id, measured: sizes.get(n.id), position: position(n, i), selected: selected === n.id,
       sourcePosition: Position.Right, targetPosition: Position.Left,
-      type: n.kind === "job" ? "job" : n.kind === "start" ? "input" : ["success", "failure"].includes(n.kind) ? "output" : "default",
+      type: n.kind === "job" && library.jobs ? "job" : n.kind === "start" ? "input" : ["success", "failure"].includes(n.kind) ? "output" : "default",
       style: type && { borderColor: type.color, background: `color-mix(in srgb, ${type.color} 14%, var(--surface))` },
       data: { outputs: job ? job.outcomes : [], result: a?.result?.outcome, label: <div className="nodeText">
         {type && <small style={{ color: type.color }} title={type.description}>{type.name}</small>}

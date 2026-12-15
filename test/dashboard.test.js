@@ -46,6 +46,26 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   assert.match(status, /choose Check the canopy/);
   await page.reload();
   await page.getByText("Check the canopy", { exact: true }).first().waitFor();
+  // A detached runner can still serve the pre-types catalog to the updated dashboard.
+  const legacy = async (route) => {
+    if (route.request().postDataJSON().action !== "library") return route.continue();
+    const response = await route.fetch();
+    const json = await response.json();
+    delete json.types;
+    delete json.versions.types;
+    for (const job of json.jobs) delete job.type;
+    await route.fulfill({ response, json });
+  };
+  await page.route("**/command", legacy);
+  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.getByText("Build", { exact: true }).click();
+  await page.getByLabel("Job skill").waitFor();
+  assert.match(await page.getByLabel("Job skill").inputValue(), /Implement/);
+  assert.equal(await page.getByRole("combobox", { name: /Job type/ }).inputValue(), "general");
+  assert.ok(await page.getByRole("button", { name: "Save", exact: true }).isDisabled());
+  await page.getByText(/older runner/i).waitFor();
+  await page.unroute("**/command", legacy);
+  await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
   await page.getByText("Job types", { exact: true }).click();
   await page.getByText("New job type", { exact: true }).first().click();

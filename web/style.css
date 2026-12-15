@@ -152,6 +152,7 @@ main:has(.studio) > .error { max-height: 16dvh; overflow: auto; flex-shrink: 0; 
 .nodeText strong { text-transform: capitalize; }
 .graph .react-flow__handle { width: 11px; height: 11px; }
 .editor fieldset { min-width: 0; max-height: 225px; overflow-y: auto; }
+.editor fieldset.jobFields { max-height: none; border: 0; background: none; padding: 0; }
 .editor label { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 759px) {
   .tools { padding-inline: 4px; gap: 0; }
