@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { z } from "zod";
 import { assigned, id, modelFor, modelIssue, validate, type Agent, type ResolvedAgent, type Resources, type Workflow } from "./definitions.js";
 import { atomicWrite, readLibrary, revision } from "./library.js";
@@ -14,6 +15,10 @@ export const settingsSchema = z.object({
 export const requestSchema = z.object({
   text: z.string().trim().min(1), files: z.array(z.string()).default([]),
   workflow: id.optional(), mode: mode.optional(),
+});
+export const attachmentLimits = { count: 32, bytes: 25 * 1024 * 1024 };
+const createRequest = requestSchema.extend({
+  uploads: z.array(z.instanceof(File)).max(attachmentLimits.count).default([]),
 });
 export type Request = z.infer<typeof requestSchema>;
 export type Settings = z.infer<typeof settingsSchema>;
@@ -62,7 +67,13 @@ function record(dir: string, task: Task) {
 }
 
 export async function prepare(root: string, input: unknown, resources: Resources, select: Select) {
-  const request = requestSchema.parse(input);
+  const { uploads, ...request } = createRequest.parse(input);
+  if (uploads.reduce((size, file) => size + file.size, 0) > attachmentLimits.bytes) throw new Error("Choose up to 25 MiB of files per task.");
+  for (const { name } of uploads) {
+    if (!name || name === "." || name === ".." || /[\\/:\x00-\x1f]/.test(name) || Buffer.byteLength(name) > 250) {
+      throw new Error(`Invalid attachment file name: ${name}`);
+    }
+  }
   request.files = request.files.map((file) => attachment(root, file));
   const prefs = settings(root);
   const choice = request.workflow ?? prefs.workflow;
@@ -73,7 +84,19 @@ export async function prepare(root: string, input: unknown, resources: Resources
   };
   const dir = taskPath(root, task.id);
   mkdirSync(dir, { mode: 0o700 });
-  atomicWrite(join(dir, "request.json"), JSON.stringify(request, null, 2));
+  try {
+    const folder = join(dir, "attachments");
+    if (uploads.length) mkdirSync(folder, { mode: 0o700 });
+    for (const [i, file] of uploads.entries()) {
+      const path = join(folder, `${i + 1}-${file.name}`);
+      await writeFile(path, new Uint8Array(await file.arrayBuffer()), { mode: 0o600, flag: "wx" });
+      request.files.push(relative(root, path));
+    }
+    atomicWrite(join(dir, "request.json"), JSON.stringify(request, null, 2));
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
   if (!choice) task.selection = { reason: "Choose a workflow" };
   if (choice === "auto") {
     record(dir, task);

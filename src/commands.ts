@@ -66,7 +66,7 @@ export async function taskCommand(args: string, ui: UI, send: Send) {
       const mode = await ui.select("Mode", ["ask", "auto", "persistent"]);
       if (!mode) return;
       request.mode = mode as Settings["mode"];
-      request.files = (await ui.input("Project files (comma separated, optional)"))?.split(",").map((p) => p.trim()).filter(Boolean);
+      request.files = (await ui.input("File paths (project-relative, absolute or ~/, comma separated, optional)"))?.split(",").map((p) => p.trim()).filter(Boolean);
     }
     const task = await send({ action: "create", request }) as Task;
     ui.notify(`${task.id}: ${task.status} — ${task.selection.reason}`, "info");

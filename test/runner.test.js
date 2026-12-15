@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -39,6 +39,27 @@ test("concurrent clients share one detached runner and recover after a crash", a
   other = await connect(initProject(second));
   assert.equal((await fetch(other.origin + "/status", { headers })).status, 403);
   assert.equal((await fetch(url, { headers: { ...headers, Origin: "http://another.local" } })).status, 403);
+  const external = join(home, "outside brief.md");
+  writeFileSync(external, "original");
+  const form = new FormData();
+  form.append("command", JSON.stringify({ action: "create", request: { text: "Compare", files: [external] } }));
+  const bytes = Buffer.alloc(1_100_000, 0xfa);
+  form.append("files", new File([bytes], "same name.bin"));
+  form.append("files", new File(["another"], "same name.bin"));
+  const post = (headers) => fetch(runner.origin + "/command", { method: "POST", headers, body: form });
+  assert.equal((await post({})).status, 403);
+  const created = await post(headers);
+  const task = await created.json();
+  assert.equal(created.status, 200, task.error);
+  assert.equal(task.status, "choose");
+  const [ref, first, secondCopy] = task.request.files;
+  assert.equal(ref, external);
+  assert.notEqual(first, secondCopy);
+  const dir = join(root, ".sinan/tasks", task.id);
+  assert.ok(join(root, first).startsWith(join(dir, "attachments") + "/"));
+  assert.deepEqual(readFileSync(join(root, first)), bytes);
+  assert.equal(statSync(join(root, first)).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "request.json"))), { text: "Compare", files: [ref, first, secondCopy] });
   const events = await fetch(runner.origin + "/events", { headers });
   const stream = events.body.getReader();
   assert.match(new TextDecoder().decode((await stream.read()).value), /event: ready/);
@@ -49,4 +70,10 @@ test("concurrent clients share one detached runner and recover after a crash", a
   runner = await connect(root);
   assert.notEqual(runner.pid, old.pid);
   assert.equal((await fetch(url, { headers })).status, 403);
+  assert.equal(readFileSync(join(root, secondCopy), "utf8"), "another");
+  const deleted = await fetch(runner.origin + "/command", { method: "POST", headers: { Authorization: `Bearer ${runner.token}` },
+    body: JSON.stringify({ action: "delete", task: task.id }) });
+  assert.equal(deleted.status, 200);
+  assert.ok(!existsSync(dir));
+  assert.equal(readFileSync(external, "utf8"), "original");
 });

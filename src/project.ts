@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, appendFileSync, constants, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
@@ -77,11 +77,20 @@ export function initProject(cwd: string) {
 }
 
 export function attachment(root: string, path: string) {
-  if (!path || isAbsolute(path)) throw new Error("Choose a project-relative file");
-  const target = realpathSync(join(root, path));
+  const expanded = path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+  const absolute = isAbsolute(expanded);
+  let target: string;
+  try {
+    target = realpathSync(absolute ? expanded : join(root, expanded));
+    accessSync(target, constants.R_OK);
+  } catch {
+    throw new Error(`File not found or unreadable: ${path}`);
+  }
+  if (!statSync(target).isFile()) throw new Error(`Choose a regular file: ${path}`);
   const name = relative(root, target);
-  if (isAbsolute(name) || name.split(sep)[0] === ".." || !statSync(target).isFile()) {
-    throw new Error(`Not a file in this project: ${path}`);
+  if (isAbsolute(name) || name.split(sep)[0] === "..") {
+    if (!absolute) throw new Error(`Use an absolute path or ~/ for files outside the project: ${path}`);
+    return target;
   }
   return name;
 }

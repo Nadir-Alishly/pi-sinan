@@ -13,7 +13,7 @@ import { begin, extendReturn, finish, loadRun, placement, refresh, saveRun, type
 import { checkReport, jobPrompt, storeReport } from "./reports.js";
 import { schedule, type Work } from "./scheduler.js";
 import { openSession, runTurn, type loadSdk, type SessionConfig } from "./session.js";
-import { finishSelection, prepare, saveSettings, settings, settingsSchema, taskPath, type Snapshot, type Task } from "./tasks.js";
+import { attachmentLimits, finishSelection, prepare, saveSettings, settings, settingsSchema, taskPath, type Snapshot, type Task } from "./tasks.js";
 
 interface Execution extends Work {
   task: Task;
@@ -310,7 +310,7 @@ export class Service {
     }
     if (cmd.action === "choices") {
       const lib = readLibrary();
-      return { root: this.root, workflows: lib.workflows, agents: lib.agents, prefs: settings(this.root) };
+      return { root: this.root, workflows: lib.workflows, agents: lib.agents, prefs: settings(this.root), attachmentLimits };
     }
     const task = z.uuid().parse(cmd.task);
     if (["pause", "resume", "cancel", "delete"].includes(cmd.action)) {

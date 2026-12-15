@@ -36,7 +36,12 @@ test("init is repeatable, local to each project and independent of Git", (t) => 
   writeFileSync(join(one, "brief.md"), "request");
   symlinkSync(join(one, "brief.md"), join(two, "link"));
   assert.equal(attachment(one, "./brief.md"), "brief.md");
-  for (const path of ["missing", "..", "../one/brief.md", "link", join(one, "brief.md")]) {
+  assert.equal(attachment(one, join(one, "brief.md")), "brief.md");
+  assert.equal(attachment(two, join(one, "brief.md")), join(one, "brief.md"));
+  assert.equal(attachment(two, "~/one/brief.md"), join(one, "brief.md"));
+  assert.throws(() => attachment(two, join(one, "absent")), /not found.*absent/);
+  assert.throws(() => attachment(two, one), /regular file/);
+  for (const path of ["missing", "..", "../one/brief.md", "link"]) {
     assert.throws(() => attachment(two, path));
   }
   rmSync(one, { recursive: true });

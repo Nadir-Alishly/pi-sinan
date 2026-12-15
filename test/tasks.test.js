@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -32,6 +32,20 @@ test("selection is independent of recovery mode and freezes only the required in
   };
   assert.equal((await prepare(root, req, resources, select)).status, "choose");
   await assert.rejects(prepare(root, { ...req, files: ["missing"] }, resources, select));
+  const taskDirs = () => readdirSync(join(root, ".sinan/tasks"));
+  const before = taskDirs();
+  for (const name of ["../outside", "..\\outside", "sub/file", "..", ""]) {
+    await assert.rejects(prepare(root, { ...req, uploads: [new File(["ok"], "valid"), new File(["bad"], name)] }, resources, select), /file name/i);
+  }
+  const large = new File([new Uint8Array(1024 * 1024)], "large");
+  await assert.rejects(prepare(root, { ...req, uploads: Array(26).fill(large) }, resources, select), /25 MiB/);
+  await assert.rejects(prepare(root, { ...req, uploads: Array(33).fill(new File([], "empty")) }, resources, select), /32/);
+  assert.deepEqual(taskDirs(), before);
+  const outside = join(home, "external file");
+  writeFileSync(outside, "only a reference");
+  const pending = await prepare(root, { ...req, files: [outside] }, resources, select);
+  rmSync(outside);
+  assert.throws(() => finishSelection(root, pending, resources, "starter"), /not found.*external file/);
   saveSettings(root, { workflow: "auto", selector: "planner", mode: "persistent" });
   const explicit = await prepare(root, { ...req, workflow: "starter" }, resources, select);
   assert.equal(calls, 0);

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import { createServer, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { attachmentLimits } from "./tasks.js";
 import { Service } from "./service.js";
 import { join } from "node:path";
 import { connect } from "./client.js";
@@ -17,6 +18,30 @@ const host = "127.0.0.1";
 const port = projectPort(root);
 const token = randomBytes(32).toString("hex");
 const status = { root, pid: process.pid };
+async function readCommand(req: IncomingMessage) {
+  const type = req.headers["content-type"] ?? "";
+  const multipart = type.startsWith("multipart/form-data;");
+  const limit = 1_000_000 + (multipart ? attachmentLimits.bytes : 0);
+  const tooLarge = multipart ? "Choose up to 25 MiB of files per task." : "Command too large";
+  if (Number(req.headers["content-length"]) > limit) throw new Error(tooLarge);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw new Error(tooLarge);
+    chunks.push(chunk);
+  }
+  const body = Buffer.concat(chunks);
+  if (!multipart) return JSON.parse(body.toString("utf8"));
+  const form = await new Response(body, { headers: { "Content-Type": type } }).formData();
+  const command = form.get("command");
+  const uploads = form.getAll("files");
+  if (typeof command !== "string" || Buffer.byteLength(command) > 1_000_000 || !uploads.length) throw new Error("Invalid file upload");
+  const cmd = JSON.parse(command);
+  if (cmd?.action !== "create") throw new Error("Only new tasks can accept attachments");
+  return { action: "create", request: { ...cmd.request, uploads } };
+}
+
 const server = createServer(async (req, res) => {
   const { origin, authorization } = req.headers;
   res.setHeader("Cache-Control", "no-store");
@@ -47,18 +72,12 @@ const server = createServer(async (req, res) => {
     res.once("close", () => { clearInterval(heartbeat); streams.delete(res); });
   } else if (req.method === "POST" && req.url === "/command") {
     try {
-      let body = "";
-      req.setEncoding("utf8");
-      for await (const chunk of req) {
-        body += chunk;
-        if (body.length > 1_000_000) throw new Error("Command too large");
-      }
+      const cmd = await readCommand(req);
       service ??= runnerModels(pi, root).then(({ runtime, warning }) => {
         const service = new Service(root, pi, runtime, notify, warning);
         service.restore();
         return service;
       });
-      const cmd = JSON.parse(body);
       let result;
       if (cmd?.action === "projects") result = knownProjects();
       else if (cmd?.action === "switchProject") {
@@ -69,7 +88,7 @@ const server = createServer(async (req, res) => {
       } else result = await (await service).command(cmd);
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
     } catch (error) {
-      res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(error) }));
+      res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
     }
   } else {
     res.writeHead(404).end();
