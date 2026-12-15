@@ -75,6 +75,14 @@ header { min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--gri
 .error { color: var(--red); padding: 12px; overflow-wrap: anywhere; }
 .library { padding: 16px; }
 .toolbar { margin-bottom: 14px; }
+.generateButton { background: var(--elevated); color: var(--text); border: 1px solid var(--wire); }
+.generateButton svg, .generate .row > svg, .editorTitle > svg { color: var(--purple); }
+dialog.generate { width: min(480px, calc(100vw - 32px)); max-height: 90dvh; padding: 20px; border-color: var(--wire); color: var(--text); }
+.generate::backdrop { background: #030810ad; }
+.generate .stack { grid-template-columns: minmax(0, 1fr); }
+.generate .error, .reviewNote p { padding: 0; }
+.reviewNote { border-color: var(--wire); overflow-wrap: anywhere; }
+.reviewNote p { color: var(--secondary); margin-block: 4px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(240px,100%),1fr)); gap: 12px; }
 .tile, .empty { min-height: 130px; padding: 12px; overflow-wrap: anywhere; }
 .tile { flex-direction: column; align-items: stretch; text-align: left; gap: 5px; }

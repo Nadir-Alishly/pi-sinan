@@ -54,11 +54,14 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
     delete json.types;
     delete json.versions.types;
     delete json.manualRoutes;
+    delete json.generation;
     for (const job of json.jobs) delete job.type;
     await route.fulfill({ response, json });
   };
   await page.route("**/command", legacy);
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  assert.ok(await page.getByRole("button", { name: "New job", exact: true }).isDisabled());
+  assert.ok(await page.getByRole("button", { name: "Generate with AI" }).isDisabled());
   await page.getByText("Build", { exact: true }).click();
   await page.getByLabel("Job skill").waitFor();
   assert.match(await page.getByLabel("Job skill").inputValue(), /Implement/);
@@ -319,6 +322,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.getByRole("heading", { name: "Cost unavailable" }).waitFor();
   assert.equal(await page.locator(".bucket").count(), 12);
   await page.getByText("supervisor (supervisor)", { exact: false }).first().waitFor();
+  await checkGeneration(page, replies, readLibrary);
   await page.setViewportSize({ width: 375, height: 740 });
   await page.reload();
   await page.getByLabel("Describe the task").waitFor();
@@ -338,3 +342,61 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.getByText("Started in Pi", { exact: true }).first().waitFor();
   assert.deepEqual(errors, []);
 });
+
+async function checkGeneration(page, replies, readLibrary) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const open = async (section, prompt) => {
+    await button(section).click();
+    await button("Generate with AI").click();
+    await page.getByLabel("Prompt", { exact: true }).fill(prompt);
+    assert.ok(await button("Generate").isDisabled());
+    await page.getByLabel("Pi model").selectOption({ label: "fixture/local" });
+  };
+  const agent = { id: "proofreader", name: "Proofreader", provider: "fixture", model: "local", effort: "off", tools: ["read"], skills: [] };
+  const job = { id: "proofread", name: "Proofread", skill: "Check the text", outcomes: ["checked"] };
+  await open("Agents", "Propose a read-only proofreader");
+  assert.equal(replies.length, 0);
+  replies.push({ ...agent, tools: ["invalid"] }, agent);
+  await button("Generate").click();
+  await page.getByRole("alert").filter({ hasText: /Unavailable model, skill or tool/ }).waitFor();
+  await button("Generate").click();
+  await page.getByRole("heading", { name: "Review agent" }).waitFor();
+  assert.ok(await page.getByLabel("read", { exact: true }).isChecked());
+  await button("Cancel").click();
+  assert.ok(!readLibrary().agents.some((a) => a.id === agent.id));
+
+  await open("Jobs", "Write a short copyediting skill");
+  replies.push({ ...job, id: "copyedit", name: "Copyedit" });
+  await button("Generate").click();
+  await page.getByLabel("Job skill").fill("Check punctuation, then report changes.");
+  assert.ok(!readLibrary().jobs.some((j) => j.id === "copyedit"));
+  await button("Save").click();
+  await page.getByText("Copyedit", { exact: true }).waitFor();
+  assert.match(readLibrary().jobs.find((j) => j.id === "copyedit").skill, /punctuation/);
+
+  await open("Workflows", "Proofread the request and report the result");
+  if (process.env.SINAN_SCREEN) await page.screenshot({ path: `${process.env.SINAN_SCREEN}.generate.png` });
+  replies.push({ agents: [agent], jobs: [job], workflow: { id: "proof", name: "Proof workflow", orchestrator: "supervisor",
+    nodes: [{ id: "start", kind: "start" }, { id: "work", kind: "job", job: job.id, agent: agent.id }, { id: "done", kind: "end" }],
+    edges: [{ id: "first", from: "start", outcome: "start", to: "work" }, { id: "last", from: "work", outcome: "checked", to: "done" }] } });
+  await button("Generate").click();
+  await page.getByText("For Proof workflow").waitFor();
+  assert.ok(!readLibrary().agents.some((a) => a.id === agent.id));
+  await page.getByLabel("ID", { exact: true }).fill("editor");
+  await button("Save agent & continue").click();
+  await page.getByRole("heading", { name: "Review job" }).waitFor();
+  assert.ok(readLibrary().agents.some((a) => a.id === "editor"));
+  assert.ok(!readLibrary().jobs.some((j) => j.id === job.id));
+  await button("Save job & continue").click();
+  await page.getByRole("heading", { name: "Proof workflow" }).waitFor();
+  assert.ok(!readLibrary().workflows.some((w) => w.id === "proof"));
+  await button("Validate").click();
+  await page.getByText("Ready to run").waitFor();
+  await button("Save").click();
+  await page.getByText("Proof workflow", { exact: true }).waitFor();
+  await button("New workflow").first().waitFor();
+  const saved = readLibrary().workflows.find((w) => w.id === "proof");
+  assert.equal(saved.nodes[1].agent, "editor");
+  assert.equal(saved.nodes[1].job, job.id);
+  assert.equal(replies.length, 0);
+}

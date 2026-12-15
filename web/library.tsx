@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
-import { Bot, FileText, Plus, Tags, Workflow as Graph } from "lucide-react";
+import { Bot, FileText, Plus, Sparkles, Tags, Workflow as Graph } from "lucide-react";
 import { general, palette } from "../src/job-types.js";
 import type { Agent, Job, JobType, Library, Resources, Workflow } from "../src/definitions.js";
 import { command } from "./api";
 import { GraphEditor } from "./graph";
+import { Generate } from "./generate";
 
 export interface Catalog extends Library {
   manualRoutes?: boolean;
+  generation?: boolean;
   versions: Record<keyof Library, Record<string, string>>;
   errors: Record<string, string[]>;
   resources: Omit<Resources, "skills"> & { skills: string[] };
@@ -24,6 +26,20 @@ async function catalog() {
 const kinds = { Agents: "agents", Jobs: "jobs", Types: "types", Workflows: "workflows" } as const;
 type Section = keyof typeof kinds;
 type Item = Agent | Job | JobType | Workflow;
+
+function remainingDrafts(drafts: Item[], saved: Item) {
+  const original = drafts[0].id;
+  const rest = drafts.slice(1);
+  const flow = rest.at(-1);
+  if (original !== saved.id && flow && "nodes" in flow) {
+    const key = "tools" in saved ? "agent" : "job";
+    rest[rest.length - 1] = { ...flow,
+      orchestrator: key === "agent" && flow.orchestrator === original ? saved.id : flow.orchestrator,
+      nodes: flow.nodes.map((n) => n.kind === "job" && n[key] === original ? { ...n, [key]: saved.id } : n),
+    };
+  }
+  return rest;
+}
 
 function blank(section: Section): Item {
   const fields = { name: "", id: "", description: "" };
@@ -65,10 +81,12 @@ function JobFields({ types, item, set }: { types: JobType[]; item: Job; set: (va
 
 export function LibraryPage({ section: page }: { section: Section }) {
   const [section, switchTo] = useState(page);
-  const kind = kinds[section];
-  const singular = kind === "types" ? "job type" : kind.slice(0, -1);
   const [data, load] = useState<Awaited<ReturnType<typeof catalog>>>();
   const [item, set] = useState<Item>();
+  const [generating, generate] = useState(false);
+  const [drafts, review] = useState<Item[]>([]);
+  const kind = item && "tools" in item ? "agents" : item && "skill" in item ? "jobs" : kinds[section];
+  const singular = kind === "types" ? "job type" : kind.slice(0, -1);
   const [previous, setPrevious] = useState<string>();
   const [filter, search] = useState("");
   const [category, choose] = useState("");
@@ -83,12 +101,17 @@ export function LibraryPage({ section: page }: { section: Section }) {
   }
   const used = item && (kind === "types" ? data.jobs.filter((j) => j.type === item.id) : data.workflows.filter((w) => (kind === "agents" && w.orchestrator === item.id) ||
     w.nodes.some((n) => n.kind === "job" && (kind === "agents" ? n.agent : kind === "jobs" ? n.job : null) === item.id)));
+  function cancel() { set(undefined); review([]); }
   async function save(value: Item | null) {
     if (!item || saving || readOnly) return;
     pending(true);
     try {
       await command("saveDefinition", { kind, id: item.id, value, previous });
-      load(await catalog()); set(undefined);
+      load(await catalog());
+      if (value && drafts.length > 1) {
+        const next = remainingDrafts(drafts, value);
+        review(next); set(next[0]);
+      } else cancel();
     } finally { pending(false); }
   }
   const fields = item && <>
@@ -96,11 +119,18 @@ export function LibraryPage({ section: page }: { section: Section }) {
     <label>ID<input required disabled={!!previous} pattern={String.raw`[A-Za-z0-9_\-]{1,80}`} value={item.id} onChange={(e) => set({ ...item, id: e.target.value })}/></label>
     <label>Description<input required={kind === "types"} value={item.description} onChange={(e) => set({ ...item, description: e.target.value })}/></label>
   </>;
-  if (item) return <form className={`editor stack ${"nodes" in item ? "studio" : ""}`} onSubmit={(e) => { e.preventDefault(); void save(item); }}>
-    <div className="row editorTitle"><h2>{"nodes" in item && item.name ? item.name : `${previous ? "Edit" : "New"} ${singular}`}</h2>
-      <button type="button" className="push" onClick={() => set(undefined)}>Cancel</button>
+  if (item) return <form key={drafts.length} className={`editor stack ${"nodes" in item ? "studio" : ""}`} onSubmit={(e) => { e.preventDefault(); void save(item); }}>
+    <div className="row editorTitle">
+      {drafts.length > 0 && <Sparkles aria-label="AI draft"/>}
+      <h2>{"nodes" in item && item.name ? item.name : `${drafts.length ? "Review" : previous ? "Edit" : "New"} ${singular}`}</h2>
+      <button type="button" className="push" disabled={saving} onClick={cancel}>Cancel</button>
       {previous && !readOnly && <button type="button" disabled={!!used?.length || (kind === "types" && item.id === general.id)} onClick={() => { if (confirm(`Delete ${item.name} globally?`)) void save(null); }}>Delete</button>}
-      <button className="primary" disabled={saving || readOnly}>Save</button></div>
+      <button className="primary" disabled={saving || readOnly}>{drafts.length > 1 ? `Save ${singular} & continue` : "Save"}</button></div>
+    {drafts.length > 1 && <div className="card reviewNote">
+      <strong>For {drafts.at(-1)!.name}</strong>
+      <p>Next: {drafts.slice(1).map((d) => d.name).join(" → ")}</p>
+      <small>Review each draft before saving it globally. Cancel discards only unsaved drafts.</small>
+    </div>}
     {readOnly && page === "Jobs" && <p role="status">This older runner can only show jobs with the General type. After active tasks finish, restart the runner to edit jobs.</p>}
     {"skill" in item ? <fieldset disabled={readOnly} className="stack jobFields">
       {fields}<JobFields types={data.types} item={item} set={set}/>
@@ -122,8 +152,15 @@ export function LibraryPage({ section: page }: { section: Section }) {
       {page === "Jobs" && !readOnly && (["Jobs", "Types"] as const).map((s) => <button key={s} aria-pressed={s === section} onClick={() => { search(""); switchTo(s); }}>{s === "Jobs" ? "All jobs" : "Job types"}</button>)}
       {section === "Workflows" && ["", ...new Set(data.workflows.map((w) => w.category).filter(Boolean))].map((v) => <button key={v} aria-pressed={v === category} onClick={() => choose(v)}>{v || "All"}</button>)}
       <input className="push" type="search" placeholder={`Search ${kind}`} aria-label={`Search ${kind}`} value={filter} onChange={(e) => search(e.target.value)}/>
-      {!readOnly && <button className="primary" onClick={() => edit()}><Plus/>New {singular}</button>}
+      {kind !== "types" && <button className="generateButton" disabled={!data.generation || readOnly} onClick={() => generate(true)}><Sparkles/>Generate with AI</button>}
+      <button className="primary" disabled={readOnly} onClick={() => edit()}><Plus/>New {singular}</button>
     </div>
+    {generating && kind !== "types" && <Generate kind={kind} models={data.resources.models} close={() => generate(false)} review={(result) => {
+      const queue: Item[] = [...result.agents, ...result.jobs];
+      if (result.workflow) queue.push(result.workflow);
+      generate(false); setPrevious(undefined); review(queue); set(queue[0]); search(""); choose("");
+    }}/>}
+    {(!data.generation || readOnly) && <p role="status">An older runner is active. Restart it after active tasks finish to enable {readOnly ? "editing and " : ""}AI generation.</p>}
     <h3>Global {kind} · {rows.length}</h3>
     <div className="grid">{rows.map((v) => {
       const type = "color" in v ? v : "type" in v ? data.types.find((t) => t.id === v.type) : undefined;

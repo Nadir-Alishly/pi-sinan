@@ -40,6 +40,14 @@ Select the project name in the dashboard sidebar to switch to another project re
 
 For controls without a task ID, select a task from Pi's list. With multiple projects, launch Pi from the correct directory. The nearest initialized parent is used for normal commands.
 
+## Generate a draft with AI
+
+On **Workflows**, **Jobs** or **Agents**, choose **Generate with AI**, describe what you need and select a configured Pi model. **Generate** sends the prompt and relevant library metadata to that provider and may incur charges. Generation uses a fresh in-memory Pi session without workspace tools, project instructions, existing job skill bodies or task history. These calls are not included in task usage charts.
+
+Review the proposed permissions, skill instructions and routes in the normal editors. Workflow generation reuses library definitions and can propose new agents and jobs. Save each dependency explicitly, then review and save the workflow. Cancel discards the remaining drafts; anything already saved remains in your global library. Generating does not launch a task.
+
+The Pi package also includes `/skill:sinan-workflow`, `/skill:sinan-job` and `/skill:sinan-agent` for drafting JSON directly in a foreground Pi session. Those commands use your foreground session, not the dashboard’s isolated generator.
+
 ## Authoring a workflow
 
 Create agents from a model, effort, allowed tools and optional skills. Create jobs by writing or importing a Markdown skill and giving it named outcomes. Under **Jobs → Job types**, create reusable types with a name, description and palette color. Assign a type in each job’s settings; older jobs use General. Type colors are visual only. Drag from a named output on a job card to route that outcome. Agent descriptions do not supply instructions. The job skill should say how to choose the outcome and what to include in each handoff.
