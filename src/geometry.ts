@@ -11,10 +11,12 @@ function clear(a: Point, b: Point, boxes: Rect[]) {
 function simplify(points: Point[]) {
   const path: Point[] = [];
   for (const p of points) {
-    const a = path.at(-2), b = path.at(-1);
-    if (b && b.x === p.x && b.y === p.y) continue;
-    if (a && b && ((a.x === b.x && b.x === p.x) || (a.y === b.y && b.y === p.y))) path.pop();
-    path.push(p);
+    while (path.length >= 2) {
+      const a = path.at(-2)!, b = path.at(-1)!;
+      if (!(a.x === b.x && b.x === p.x) && !(a.y === b.y && b.y === p.y)) break;
+      path.pop();
+    }
+    if (path.at(-1)?.x !== p.x || path.at(-1)?.y !== p.y) path.push(p);
   }
   return path;
 }
@@ -58,6 +60,39 @@ function leg(a: Point, b: Point, boxes: Rect[]) {
   const u = { x, y: a.y }, v = { x, y: b.y };
   if (clear(a, u, boxes) && clear(u, v, boxes) && clear(v, b, boxes)) return [a, u, v, b];
   return detour(a, b, boxes);
+}
+
+export function addBend(points: Point[], index: number, at: Point) {
+  const a = points[index], b = points[index + 1];
+  const axis = a.x === b.x ? "y" : "x";
+  const cross = axis === "x" ? "y" : "x";
+  const radius = Math.min(grid, Math.abs(a[axis] - b[axis]) / 4);
+  const center = Math.max(Math.min(a[axis], b[axis]) + radius, Math.min(Math.max(a[axis], b[axis]) - radius, snap(at[axis])));
+  const delta = Math.sign(b[axis] - a[axis]) * radius;
+  const start = { ...a, [axis]: center - delta }, end = { ...a, [axis]: center + delta };
+  const offset = snap(a[cross] - grid);
+  // A straight orthogonal line needs a return turn to keep both ports fixed.
+  return [...points.slice(1, index + 1), start, { ...start, [cross]: offset },
+    { ...end, [cross]: offset }, end, ...points.slice(index + 1, -1)];
+}
+
+export function removeBend(points: Point[], index: number) {
+  const a = points[index - 1], b = points[index + 1], corner = points[index];
+  const other = a.x === corner.x ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
+  return simplify([...points.slice(0, index), other, ...points.slice(index + 1)]).slice(1, -1);
+}
+
+export function roundedPath(points: Point[], boxes: Rect[]) {
+  const xy = (p: Point) => `${p.x},${p.y}`;
+  let path = `M${xy(points[0])}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const a = points[i - 1], b = points[i], c = points[i + 1];
+    const r = Math.min(8, distance(a, b) / 2, distance(b, c) / 2);
+    const toward = (p: Point) => ({ x: b.x + Math.sign(p.x - b.x) * r, y: b.y + Math.sign(p.y - b.y) * r });
+    const start = toward(a), end = toward(c);
+    path += clear(start, end, boxes) ? ` L${xy(start)} Q${xy(b)} ${xy(end)}` : ` L${xy(b)}`;
+  }
+  return `${path} L${xy(points.at(-1)!)}`;
 }
 
 // A segment moves on one axis. Moving a corner moves both adjacent segments.

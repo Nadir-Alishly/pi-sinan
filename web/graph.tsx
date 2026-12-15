@@ -205,7 +205,7 @@ export function GraphEditor({ flow, data, set, children }: {
         </>}
         {node && <div className="stack routes">
           {outcomes(node).length > 0 && <strong>Connections</strong>}
-          {data.manualRoutes && flow.edges.some((e) => e.from === key) && <small>Select a line to drag its segments and bends.</small>}
+          {data.manualRoutes && flow.edges.some((e) => e.from === key) && <small>Select a line. Double-click a segment to add a bend, or select a bend and press Delete to remove it.</small>}
           {flow.edges.filter((e) => e.from === key).map((e) => <div className="route" key={e.id}>
             <select aria-label="Outcome" value={e.outcome} onChange={(v) => edge({ ...e, outcome: v.target.value })}>
               {[...new Set([e.outcome, ...outcomes(node)])].map((o) => <option key={o}>{o}</option>)}

@@ -171,6 +171,14 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
     await page.mouse.move(x + dx, y + dy, { steps: 8 });
     await page.mouse.up();
   };
+  assert.match(auto, /Q/);
+  const corners = page.locator(".wireGrip.bend");
+  const count = await corners.count();
+  await page.getByRole("button", { name: "Segment 3" }).dblclick();
+  assert.ok(await corners.count() > count);
+  await page.getByRole("button", { name: "Bend 4", exact: true }).click();
+  await page.keyboard.press("Delete");
+  assert.equal(await corners.count(), count);
   await dragGrip("Segment 3", 0, -36);
   const shifted = await path();
   assert.notEqual(shifted, auto);

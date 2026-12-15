@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adjust, route } from "../dist/geometry.js";
+import { addBend, adjust, removeBend, roundedPath, route } from "../dist/geometry.js";
 
 function check(source, target, nodes, bends) {
   const path = route(source, target, nodes, bends);
@@ -43,6 +43,16 @@ test("adjusting a straight line leaves fixed ports, snaps bends and avoids new o
   const obstacle = { x: 235, y: 95, width: 210, height: 150 };
   check(from, to, [...nodes, obstacle], moved);
   assert.deepEqual(check(from, to, nodes, moved)[2], { x: 252, y: 162 });
+});
+
+test("a new bend rounds its corners and can be removed without moving ports", () => {
+  const bends = addBend([from, to], 0, { x: 350, y: 50 });
+  const path = check(from, to, [left, right], bends);
+  assert.equal(path.length, 6);
+  assert.equal(roundedPath(path, []).split("Q").length, 5);
+  assert.deepEqual(removeBend(path, 2), []);
+  const corner = [{ x: 0, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 0 }];
+  assert.doesNotMatch(roundedPath(corner, [{ x: 10, y: 10, width: 10, height: 10 }]), /Q/);
 });
 
 test("narrow gaps stay connected but buried ports are reported", () => {

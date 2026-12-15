@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { BaseEdge, EdgeLabelRenderer, useReactFlow, useViewport, type Edge, type EdgeProps } from "@xyflow/react";
-import { adjust, grid, route, type Point, type Rect } from "../src/geometry.js";
+import { addBend, adjust, grid, removeBend, roundedPath, route, type Point, type Rect } from "../src/geometry.js";
 
 type WireData = { boxes: Rect[]; bends?: Point[]; save?: (bends: Point[]) => void };
 type Drag = { points: Point[]; index: number; bend: boolean; origin: Point; pointer: Point };
@@ -11,7 +11,7 @@ function Grips({ points, preview, save }: {
   const { screenToFlowPosition } = useReactFlow();
   const { zoom } = useViewport();
   const drag = useRef<Drag | null>(null);
-  const position = (e: PointerEvent) => screenToFlowPosition({ x: e.clientX, y: e.clientY }, { snapToGrid: false });
+  const position = (e: { clientX: number; clientY: number }) => screenToFlowPosition({ x: e.clientX, y: e.clientY }, { snapToGrid: false });
   function move(e: PointerEvent, commit: boolean) {
     const d = drag.current;
     if (!d) return;
@@ -33,7 +33,9 @@ function Grips({ points, preview, save }: {
     const length = Math.hypot(a.x - b.x, a.y - b.y) * zoom;
     if (!bend && length < 12) return null;
     const name = `${bend ? "Bend" : "Segment"} ${bend ? index : index + 1}`;
-    return <button type="button" key={name} aria-label={name} title={`${name} · Drag or use arrow keys`}
+    const edit = (at: Point) => save(bend ? removeBend(points, index) : addBend(points, index, at));
+    return <button type="button" key={name} aria-label={name} title={`${name} · Drag or use arrow keys · ${bend ? "Delete to remove" : "Double-click or Enter to add a bend"}`}
+      onMouseDown={(e) => { if (e.detail === 2) { drag.current = null; edit(position(e)); } }}
       className={`wireGrip ${bend ? "bend" : vertical ? "vertical" : "horizontal"}`}
       style={{ transform: `translate(${origin.x}px, ${origin.y}px) translate(-50%, -50%) scale(${1 / zoom})`,
         ...(!bend && { [vertical ? "height" : "width"]: Math.max(10, length - 16) }) }}
@@ -44,6 +46,9 @@ function Grips({ points, preview, save }: {
         // The grip itself can disappear when adjacent segments merge during the drag.
         e.currentTarget.parentElement!.setPointerCapture(e.pointerId);
       }} onKeyDown={(e) => {
+        if (bend ? e.key === "Delete" || e.key === "Backspace" : e.key === "Enter") {
+          e.preventDefault(); e.stopPropagation(); edit(origin); return;
+        }
         const dx = Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
         const dy = Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
         if (!dx && !dy) return;
@@ -75,7 +80,7 @@ function Wire({ id, data, sourceX, sourceY, targetX, targetY, markerEnd, style, 
     }
   }
   return <>
-    <BaseEdge id={id} path={`M${points.map(({ x, y }) => `${x},${y}`).join(" L")}`} markerEnd={markerEnd} style={style}
+    <BaseEdge id={id} path={roundedPath(points, boxes)} markerEnd={markerEnd} style={style}
       label={save ? undefined : label} labelX={labelX} labelY={labelY} labelStyle={labelStyle} labelBgStyle={labelBgStyle}/>
     {save && <Grips points={points} preview={preview} save={save}/>}
   </>;
