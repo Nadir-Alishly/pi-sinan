@@ -42,7 +42,7 @@ For controls without a task ID, select a task from Pi's list. With multiple proj
 
 ## Authoring a workflow
 
-Create agents from a model, effort, allowed tools and optional skills. Create jobs by writing or importing a Markdown skill and giving it named outcomes. Agent descriptions do not supply instructions. The job skill should say how to choose the outcome and what to include in each handoff.
+Create agents from a model, effort, allowed tools and optional skills. Create jobs by writing or importing a Markdown skill and giving it named outcomes. Under **Jobs → Job types**, create reusable types with a name, description and palette color. Assign a type in each job’s settings; older jobs use General. Type colors are visual only. Drag from a named output on a job card to route that outcome. Agent descriptions do not supply instructions. The job skill should say how to choose the outcome and what to include in each handoff.
 
 In **Workflows**, create a graph, assign an orchestrator and add placements. Assign an agent to each job, then connect every outcome. Drag nodes or use the placement selector and coordinates. Connect with handles or **Connect to**, select the outcome, and mark any return to an earlier job explicitly. A Decision may designate one unattended route. Use explicit Success and Failure endings. Incomplete drafts can be saved; validate before running.
 
@@ -58,7 +58,7 @@ The fourth distinct Return to one placement requires user intervention in all mo
 
 ## Storage and operation
 
-- `~/.sinan/{agents,jobs,workflows}/`: global JSON definitions; job instructions are Markdown files next to their job definitions. Changes apply to future tasks in **all projects**.
+- `~/.sinan/{agents,jobs,types,workflows}/`: global JSON definitions; job instructions are Markdown files next to their job definitions. Changes apply to future tasks in **all projects**.
 - `<project>/.sinan/settings.json`: project defaults, selector and recovery permissions. `<project>/.sinan/tasks/<id>/`: request, snapshot, execution state, Pi sessions, activity, attempt records and handoffs. Attached files are references, not frozen copies. Task history remains until explicitly deleted.
 - `<project>/.sinan/runner.json`: local runner connection details. Keep this file and dashboard links private. The dashboard binds to loopback. A nested ignore rule excludes new local records from Git; it cannot untrack files already committed. Transcripts and tool outputs may contain sensitive project data.
 - One runner coordinates each canonical project directory. Read-only workers can run together. Shell, write and unknown tools require exclusive access. This is scheduling, **not a sandbox**. External programs, separate checkouts and other editors are not coordinated. Sinan does not create branches, switch workspaces or roll back changes.

@@ -48,5 +48,7 @@ test("selection is independent of recovery mode and freezes only the required in
   changeDefinition("jobs", job.id, { ...job, skill: "Changed after start" }, revision(job));
   const snapshot = readFileSync(join(taskPath(root, task.id), "snapshot.json"), "utf8");
   assert.doesNotMatch(snapshot, /Changed after start|do not snapshot me|draft/);
-  assert.equal(JSON.parse(snapshot).jobs[0].skill, job.skill);
+  const frozen = JSON.parse(snapshot);
+  assert.equal(frozen.jobs[0].skill, job.skill);
+  assert.deepEqual(frozen.types, lib.types.filter((t) => t.id !== "general"));
 });

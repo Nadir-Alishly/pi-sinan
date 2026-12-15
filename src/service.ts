@@ -267,7 +267,7 @@ export class Service {
       return { ...task, status: run?.paused && !ended(run) ? (run.attempts.some((a) => a.state === "active") ? "pausing" : "paused") : run?.status ?? task.status };
     });
     if (cmd.action === "saveDefinition") {
-      const kind = z.enum(["agents", "jobs", "workflows"]).parse(cmd.kind);
+      const kind = z.enum(["agents", "jobs", "types", "workflows"]).parse(cmd.kind);
       changeDefinition(kind, z.string().parse(cmd.id), cmd.value, z.string().optional().parse(cmd.previous));
       this.notify();
       return { ok: true };
@@ -309,8 +309,9 @@ export class Service {
     } else if (cmd.action === "decide") this.decide(task, z.int().positive().parse(cmd.attempt), z.string().parse(cmd.outcome), z.string().parse(cmd.note ?? ""));
     else if (cmd.action !== "inspect") throw new Error("Unknown action");
     const dir = taskPath(this.root, task);
-    const run = this.active.get(task)?.run;
-    return { task: JSON.parse(readFileSync(join(dir, "task.json"), "utf8")), run,
+    const { run, snapshot } = this.active.get(task) ?? {};
+    const jobs = snapshot?.jobs.map(({ id, name, type, outcomes }) => ({ id, name, type, outcomes }));
+    return { task: JSON.parse(readFileSync(join(dir, "task.json"), "utf8")), run, jobs, types: snapshot?.types,
       usage: taskUsage(dir), activity: activity(dir), documents: run ? documents(dir, run) : {} };
   }
 }

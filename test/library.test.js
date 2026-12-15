@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -38,6 +38,25 @@ test("global library protects user edits, references and draft workflows", (t) =
   assert.match(errors(), /unconnected outcome reject/);
   lib.jobs[0].skill = "";
   assert.match(errors(), /missing job or skill/);
+});
+
+test("legacy jobs default to General and types are validated before writing", (t) => {
+  const home = mkdtempSync(join(tmpdir(), "sinan-types-"));
+  process.env.HOME = home;
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(join(home, "project"));
+  initProject(join(home, "project"));
+  writeFileSync(join(home, ".sinan/jobs/old.json"), JSON.stringify({ id: "old", name: "Old", outcomes: ["ok"] }));
+  const { jobs: [job], types: [general] } = readLibrary();
+  assert.equal(job.type, "general");
+  const type = { ...general, id: "check", name: "Check" };
+  assert.throws(() => changeDefinition("types", type.id, { ...type, color: "#ffffff" }));
+  const updated = { ...job, type: type.id, skill: "Verify" };
+  assert.throws(() => changeDefinition("jobs", job.id, updated, revision(job)), /Unknown job type/);
+  changeDefinition("types", type.id, type);
+  changeDefinition("jobs", job.id, updated, revision(job));
+  assert.throws(() => changeDefinition("types", type.id, null, revision(type)), /referenced/);
+  assert.throws(() => changeDefinition("types", general.id, null, revision(general)), /default/);
 });
 
 test("alternative wires are valid but mutually exclusive required branches are not", () => {

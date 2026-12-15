@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { general, palette } from "./job-types.js";
 
 export const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const label = z.string().trim().min(1);
@@ -8,7 +9,8 @@ export const efforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max
 export const agent = base.extend({
   provider: label, model: label, effort: z.enum(efforts), skills: unique, tools: unique,
 });
-export const job = base.extend({ outcomes: unique.refine((a) => a.length > 0, "Add an outcome") });
+const jobType = base.extend({ description: label, color: z.enum(palette) });
+export const job = base.extend({ type: id.default(general.id), outcomes: unique.refine((a) => a.length > 0, "Add an outcome") });
 const node = z.object({ id, x: z.number().optional(), y: z.number().optional() });
 const placement = z.discriminatedUnion("kind", [
   node.extend({ kind: z.literal("start") }),
@@ -22,7 +24,8 @@ export const workflow = base.extend({
   category: z.string().default(""), orchestrator: id.optional(),
   nodes: z.array(placement), edges: z.array(edge),
 });
-export const schemas = { agents: agent, jobs: job, workflows: workflow };
+export const schemas = { agents: agent, types: jobType, jobs: job, workflows: workflow };
+export type JobType = z.infer<typeof jobType>;
 export type Agent = z.infer<typeof agent>;
 export type Job = z.infer<typeof job> & { skill: string };
 export type Workflow = z.infer<typeof workflow>;
@@ -31,6 +34,7 @@ export type Edge = Workflow["edges"][number];
 export interface Library {
   agents: Agent[];
   jobs: Job[];
+  types: JobType[];
   workflows: Workflow[];
 }
 export interface Resources {
@@ -78,6 +82,7 @@ export function validate(w: Workflow, lib: Library, available: Resources) {
     }
     if (n.kind === "job") {
       const definition = lib.jobs.find((j) => j.id === n.job);
+      if (definition && !lib.types.some((t) => t.id === definition.type)) errors.add(`${n.id}: missing job type ${definition.type}`);
       if (!definition?.skill.trim()) errors.add(`${n.id}: missing job or skill`);
       if (!n.agent || !lib.agents.some((a) => a.id === n.agent)) errors.add(`${n.id}: assign an agent`);
       outcomes = definition?.outcomes ?? [];

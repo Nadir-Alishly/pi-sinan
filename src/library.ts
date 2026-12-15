@@ -3,7 +3,8 @@ import { existsSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFil
 import { join } from "node:path";
 import { lockSync } from "proper-lockfile";
 import { assigned, id, schemas, type Library, type Resources } from "./definitions.js";
-import { libraryRoot } from "./project.js";
+import { directory, libraryRoot } from "./project.js";
+import { general, palette } from "./job-types.js";
 
 export function atomicWrite(path: string, content: string) {
   const temp = `${path}.${randomUUID()}.tmp`;
@@ -27,7 +28,11 @@ function files(kind: keyof Library) {
 }
 
 export function readLibrary(): Library {
+  directory(join(libraryRoot(), "types"));
+  const types = files("types").map((t) => schemas.types.parse(t));
+  if (!types.some((t) => t.id === general.id)) types.unshift(general);
   return {
+    types,
     agents: files("agents").map((a) => schemas.agents.parse(a)),
     jobs: files("jobs").map((j) => {
       const job = schemas.jobs.parse(j);
@@ -49,7 +54,10 @@ export function changeDefinition(kind: keyof Library, key: string, value: unknow
     const base = join(libraryRoot(), kind, key);
     if (value === null) {
       if (!old) throw new Error("Missing definition");
-      if (kind !== "workflows" && lib.workflows.some((w) => assigned(w)[kind].has(key))) {
+      if (kind === "types" && (key === general.id || lib.jobs.some((j) => j.type === key))) {
+        throw new Error("Cannot delete the default type or a type referenced by a job");
+      }
+      if ((kind === "agents" || kind === "jobs") && lib.workflows.some((w) => assigned(w)[kind].has(key))) {
         throw new Error("Definition is referenced by a workflow");
       }
       unlinkSync(`${base}.json`);
@@ -58,7 +66,8 @@ export function changeDefinition(kind: keyof Library, key: string, value: unknow
     }
     const item = schemas[kind].parse(value);
     if (item.id !== key) throw new Error("ID mismatch");
-    if (kind === "jobs") {
+    if ("outcomes" in item) {
+      if (!lib.types.some((t) => t.id === item.type)) throw new Error("Unknown job type");
       const skill = (value as { skill?: unknown }).skill;
       if (typeof skill !== "string" || !skill.trim()) throw new Error("Supply the job skill");
       if (!old && existsSync(`${base}.md`)) throw new Error("Skill file already exists");
@@ -72,13 +81,20 @@ export function installStarter(model: Resources["models"][number]) {
   const marker = join(libraryRoot(), ".starter-installed");
   if (existsSync(marker)) return;
   const lib = readLibrary();
+  for (const type of [
+    { id: "plan", name: "Planning", color: palette.Cobalt, description: "Analyze a request and plan the work." },
+    { id: "build", name: "Implementation", color: palette.Verdigris, description: "Make changes in the workspace." },
+    { id: "review", name: "Verification", color: palette.Gold, description: "Check the result against the request." },
+  ]) {
+    if (!lib.types.some((t) => t.id === type.id)) changeDefinition("types", type.id, type);
+  }
   const jobs = [
     ["plan", "Plan", ["planned"], "Read the request. Describe the intended changes and checks in the handoff."],
     ["build", "Build", ["ready"], "Implement the plan and any return feedback. Hand off changed files, checks and risks."],
     ["review", "Review", ["approved", "changes_requested"], "Check changes against the request. Summarize evidence. If returning, hand off actionable findings."],
   ] as const;
   for (const [key, name, outcomes, skill] of jobs) {
-    if (!lib.jobs.some((j) => j.id === key)) changeDefinition("jobs", key, { id: key, name, outcomes, skill });
+    if (!lib.jobs.some((j) => j.id === key)) changeDefinition("jobs", key, { id: key, type: key, name, outcomes, skill });
   }
   for (const key of ["supervisor", "planner", "builder", "reviewer"]) {
     if (!lib.agents.some((a) => a.id === key)) changeDefinition("agents", key, {

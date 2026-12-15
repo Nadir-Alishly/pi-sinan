@@ -37,7 +37,8 @@ function snapshot(w: Workflow, library: ReturnType<typeof readLibrary>, resource
   const agents = library.agents.filter((a) => refs.agents.has(a.id));
   const jobs = library.jobs.filter((j) => refs.jobs.has(j.id));
   const skills = Object.fromEntries(agents.flatMap((a) => a.skills.map((s) => [s, resources.skills[s]])));
-  return { workflow: w, jobs, agents, skills };
+  const types = library.types.filter((t) => jobs.some((j) => j.type === t.id));
+  return { workflow: w, jobs, types, agents, skills };
 }
 export type Snapshot = ReturnType<typeof snapshot>;
 

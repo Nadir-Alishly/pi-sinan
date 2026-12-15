@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Bot, FileText, Plus, Workflow as Graph } from "lucide-react";
-import type { Agent, Job, Library, Resources, Workflow } from "../src/definitions.js";
+import { Bot, FileText, Plus, Tags, Workflow as Graph } from "lucide-react";
+import { general, palette } from "../src/job-types.js";
+import type { Agent, Job, JobType, Library, Resources, Workflow } from "../src/definitions.js";
 import { command } from "./api";
 import { GraphEditor } from "./graph";
 
@@ -9,14 +10,15 @@ export interface Catalog extends Library {
   errors: Record<string, string[]>;
   resources: Omit<Resources, "skills"> & { skills: string[] };
 }
-const kinds = { Agents: "agents", Jobs: "jobs", Workflows: "workflows" } as const;
+const kinds = { Agents: "agents", Jobs: "jobs", Types: "types", Workflows: "workflows" } as const;
 type Section = keyof typeof kinds;
-type Item = Agent | Job | Workflow;
+type Item = Agent | Job | JobType | Workflow;
 
 function blank(section: Section): Item {
   const fields = { name: "", id: "", description: "" };
   if (section === "Agents") return { ...fields, provider: "", model: "", effort: "off", tools: [], skills: [] };
-  if (section === "Jobs") return { ...fields, outcomes: ["done"], skill: "" };
+  if (section === "Types") return { ...fields, color: palette.Cobalt };
+  if (section === "Jobs") return { ...fields, type: general.id, outcomes: ["done"], skill: "" };
   return { ...fields, category: "", nodes: [{ id: "start", kind: "start" }], edges: [] };
 }
 
@@ -35,8 +37,13 @@ function AgentFields({ data, item, set }: { data: Catalog; item: Agent; set: (va
   </>;
 }
 
-function JobFields({ item, set }: { item: Job; set: (value: Job) => void }) {
+function JobFields({ types, item, set }: { types: JobType[]; item: Job; set: (value: Job) => void }) {
+  const type = types.find((t) => t.id === item.type);
   return <>
+    <label>Job type<select required value={type?.id ?? ""} onChange={(e) => set({ ...item, type: e.target.value })}>
+      {!type && <option value="">Missing type: {item.type}</option>}
+      {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+    </select>{type && <small style={{ color: type.color }}>{type.description}</small>}</label>
     <label>Import skill<input type="file" accept=".md,text/markdown" onChange={async (e) => {
       const file = e.target.files?.[0]; if (file) set({ ...item, skill: await file.text() });
     }}/></label>
@@ -45,9 +52,10 @@ function JobFields({ item, set }: { item: Job; set: (value: Job) => void }) {
   </>;
 }
 
-export function LibraryPage({ section }: { section: Section }) {
+export function LibraryPage({ section: page }: { section: Section }) {
+  const [section, switchTo] = useState(page);
   const kind = kinds[section];
-  const singular = kind.slice(0, -1);
+  const singular = kind === "types" ? "job type" : kind.slice(0, -1);
   const [data, load] = useState<Catalog>();
   const [item, set] = useState<Item>();
   const [previous, setPrevious] = useState<string>();
@@ -56,13 +64,13 @@ export function LibraryPage({ section }: { section: Section }) {
   const [saving, pending] = useState(false);
   useEffect(() => { void command<Catalog>("library").then(load); }, []);
   if (!data) return <p>Loading library…</p>;
-  const Symbol = section === "Agents" ? Bot : section === "Jobs" ? FileText : Graph;
+  const Symbol = section === "Agents" ? Bot : section === "Jobs" ? FileText : section === "Types" ? Tags : Graph;
   function edit(value?: Item) {
     setPrevious(value ? data!.versions[kind][value.id] : undefined);
     set(value ?? blank(section));
   }
-  const used = item && data.workflows.filter((w) => (kind === "agents" && w.orchestrator === item.id) ||
-    w.nodes.some((n) => n.kind === "job" && (kind === "agents" ? n.agent : kind === "jobs" ? n.job : null) === item.id));
+  const used = item && (kind === "types" ? data.jobs.filter((j) => j.type === item.id) : data.workflows.filter((w) => (kind === "agents" && w.orchestrator === item.id) ||
+    w.nodes.some((n) => n.kind === "job" && (kind === "agents" ? n.agent : kind === "jobs" ? n.job : null) === item.id)));
   async function save(value: Item | null) {
     if (!item || saving) return;
     pending(true);
@@ -74,28 +82,37 @@ export function LibraryPage({ section }: { section: Section }) {
   if (item) return <form className={`editor stack ${"nodes" in item ? "studio" : ""}`} onSubmit={(e) => { e.preventDefault(); void save(item); }}>
     <div className="row wrap"><h2>{previous ? `Edit ${singular}` : `New ${singular}`}</h2>
       <button type="button" className="push" onClick={() => set(undefined)}>Cancel</button>
-      {previous && <button type="button" disabled={!!used?.length} onClick={() => { if (confirm(`Delete ${item.name} globally?`)) void save(null); }}>Delete</button>}
+      {previous && <button type="button" disabled={!!used?.length || (kind === "types" && item.id === general.id)} onClick={() => { if (confirm(`Delete ${item.name} globally?`)) void save(null); }}>Delete</button>}
       <button className="primary" disabled={saving}>Save</button></div>
     <label>Name<input required value={item.name} onChange={(e) => set({ ...item, name: e.target.value })}/></label>
     <label>ID<input required disabled={!!previous} pattern={String.raw`[A-Za-z0-9_\-]{1,80}`} value={item.id} onChange={(e) => set({ ...item, id: e.target.value })}/></label>
-    <label>Description<input value={item.description} onChange={(e) => set({ ...item, description: e.target.value })}/></label>
+    <label>Description<input required={kind === "types"} value={item.description} onChange={(e) => set({ ...item, description: e.target.value })}/></label>
     {used?.length ? <small>Used by {used.map((w) => w.name).join(", ")}</small> : null}
     {"tools" in item && <AgentFields data={data} item={item} set={set}/>}
-    {"skill" in item && <JobFields item={item} set={set}/>}
+    {"color" in item && <fieldset className="row wrap palette"><legend>Color</legend>
+      {Object.entries(palette).map(([name, color]) => <label className="row" key={name}>
+        <input type="radio" name="color" style={{ background: color }} checked={color === item.color} onChange={() => set({ ...item, color })}/>{name}
+      </label>)}
+    </fieldset>}
+    {"skill" in item && <JobFields types={data.types} item={item} set={set}/>}
     {"nodes" in item && <><label>Category<input value={item.category} onChange={(e) => set({ ...item, category: e.target.value })}/></label><GraphEditor flow={item} data={data} set={set}/></>}
   </form>;
   const rows = data[kind].filter((v) => `${v.name} ${v.id} ${v.description}`.toLowerCase().includes(filter.toLowerCase()) && (!category || ("category" in v && v.category === category)));
   return <>
     <div className="row wrap toolbar">
+      {page === "Jobs" && (["Jobs", "Types"] as const).map((s) => <button key={s} aria-pressed={s === section} onClick={() => { search(""); switchTo(s); }}>{s === "Jobs" ? "All jobs" : "Job types"}</button>)}
       {section === "Workflows" && ["", ...new Set(data.workflows.map((w) => w.category).filter(Boolean))].map((v) => <button key={v} aria-pressed={v === category} onClick={() => choose(v)}>{v || "All"}</button>)}
       <input className="push" type="search" placeholder={`Search ${kind}`} aria-label={`Search ${kind}`} value={filter} onChange={(e) => search(e.target.value)}/>
       <button className="primary" onClick={() => edit()}><Plus/>New {singular}</button>
     </div>
     <h3>Global {kind} · {rows.length}</h3>
-    <div className="grid">{rows.map((v) => <button key={v.id} className="card tile" onClick={() => edit(v)}>
-      <div className="row"><Symbol/><strong>{v.name}</strong></div><small>{"category" in v ? v.category : v.id}</small>
+    <div className="grid">{rows.map((v) => {
+      const type = "color" in v ? v : "type" in v ? data.types.find((t) => t.id === v.type) : undefined;
+      return <button key={v.id} className="card tile" style={type && { borderColor: type.color, backgroundColor: `${type.color}24` }} onClick={() => edit(v)}>
+      <div className="row"><Symbol style={{ color: type?.color }}/><strong>{v.name}</strong></div>
+      <small style={{ color: type?.color }}>{"category" in v ? v.category : "type" in v ? type?.name ?? `Missing: ${v.type}` : v.id}</small>
       <span>{v.description}</span>
-      <small>{"nodes" in v ? `${v.nodes.filter((n) => n.kind === "job").length} jobs · ${data.errors[v.id].length ? "Draft" : "Ready"}` : "tools" in v ? `${v.model} · ${v.effort}` : v.outcomes.join(" · ")}</small>
-    </button>)}<button className="card empty" onClick={() => edit()}><Plus/>New {singular}</button></div>
+      <small>{"nodes" in v ? `${v.nodes.filter((n) => n.kind === "job").length} jobs · ${data.errors[v.id].length ? "Draft" : "Ready"}` : "tools" in v ? `${v.model} · ${v.effort}` : "outcomes" in v ? v.outcomes.join(" · ") : `${data.jobs.filter((j) => j.type === v.id).length} jobs`}</small>
+    </button>; })}<button className="card empty" onClick={() => edit()}><Plus/>New {singular}</button></div>
   </>;
 }

@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { Background, Controls, MarkerType, Position, ReactFlow, type Connection, type Node } from "@xyflow/react";
+import { useState, type ReactNode } from "react";
+import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Connection, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import type { Edge, Placement, Workflow } from "../src/definitions.js";
+import type { Edge, Job, JobType, Placement, Workflow } from "../src/definitions.js";
+import { general } from "../src/job-types.js";
 import type { Run } from "../src/engine.js";
 import { command } from "./api";
 import type { Catalog } from "./library";
@@ -10,28 +11,55 @@ function position(n: Placement, i: number) {
   return { x: n.x ?? (i % 3) * 300, y: n.y ?? Math.floor(i / 3) * 164 };
 }
 
-export function Graph({ flow, run, selected, select, update, connect }: {
+export interface GraphLibrary {
+  jobs: Pick<Job, "id" | "name" | "type" | "outcomes">[];
+  types?: JobType[];
+}
+
+function JobCard({ data, isConnectable }: NodeProps<Node<{ label: ReactNode; outputs: string[]; result?: string }>>) {
+  return <>
+    <Handle type="target" position={Position.Left} isConnectable={isConnectable}/>
+    {data.label}
+    {data.outputs.map((name, i) => <div className="output" key={name}>
+      {data.result === name && "✓ "}{name}
+      <Handle id={String(i)} type="source" position={Position.Right} isConnectable={isConnectable} aria-label={`Output: ${name}`}/>
+    </div>)}
+  </>;
+}
+const nodeTypes = { job: JobCard };
+
+export function Graph({ flow, library, run, selected, select, update, connect }: {
+  library: GraphLibrary;
   flow: Workflow; run?: Run; selected?: string; select: (id: string) => void;
   update?: (nodes: Placement[]) => void; connect?: (c: Connection) => void;
 }) {
+  const outputs = new Map<string, string[]>();
   const nodes: Node[] = flow.nodes.map((n, i) => {
     const a = run?.attempts.findLast((v) => v.node === n.id && !v.stale);
-    const title = n.kind === "job" ? n.job ?? "Choose job" : n.kind === "decision" ? n.prompt || "Decision" : n.kind;
+    const job = n.kind === "job" && library.jobs.find((j) => j.id === n.job);
+    const type = job ? library.types?.find((t) => t.id === job.type) ?? general : undefined;
+    if (job) outputs.set(n.id, job.outcomes);
+    const title = job ? job.name : n.kind === "job" ? n.job ?? "Choose job" : n.kind === "decision" ? n.prompt || "Decision" : n.kind;
     const state = a?.skipped ? "skipped" : a?.state;
     return { id: n.id, position: position(n, i), selected: selected === n.id,
       sourcePosition: Position.Right, targetPosition: Position.Left,
-      type: n.kind === "start" ? "input" : ["success", "failure"].includes(n.kind) ? "output" : "default",
-      data: { label: <div className="nodeText"><strong>{title}</strong>
+      type: n.kind === "job" ? "job" : n.kind === "start" ? "input" : ["success", "failure"].includes(n.kind) ? "output" : "default",
+      style: type && { borderColor: type.color, background: `color-mix(in srgb, ${type.color} 14%, var(--surface))` },
+      data: { outputs: job ? job.outcomes : [], result: a?.result?.outcome, label: <div className="nodeText">
+        {type && <small style={{ color: type.color }} title={type.description}>{type.name}</small>}
+        <strong>{title}</strong>
         <small>{n.kind === "job" ? (n.agent || "Assign agent") : n.id}</small>
         {run && <span className="row"><i className={`dot ${state}`}/>{state ?? "waiting"}</span>}</div> } };
   });
   const edges = flow.edges.map((e) => {
     const stroke = e.return ? "var(--red)" : "var(--muted)";
-    return { id: e.id, source: e.from, target: e.to, type: "smoothstep", label: `${e.return ? "↩ " : ""}${e.outcome}`,
+    const port = outputs.get(e.from)?.indexOf(e.outcome) ?? -1;
+    return { id: e.id, source: e.from, sourceHandle: port >= 0 ? String(port) : undefined, target: e.to, type: "smoothstep",
+      label: port < 0 ? `${e.return ? "↩ " : ""}${e.outcome}` : e.return ? "↩" : undefined,
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke }, style: { stroke, strokeDasharray: e.return ? "6 4" : undefined },
       labelStyle: { fill: stroke }, labelBgStyle: { fill: "var(--canvas)" } };
   });
-  return <div className="graph"><ReactFlow nodes={nodes} edges={edges} fitView fitViewOptions={{ padding: 0.2 }} minZoom={0.15} maxZoom={1.6}
+  return <div className="graph"><ReactFlow nodeTypes={nodeTypes} nodes={nodes} edges={edges} fitView fitViewOptions={{ padding: 0.2 }} minZoom={0.15} maxZoom={1.6}
     nodesDraggable={!!update} nodesConnectable={!!connect} onConnect={connect} onNodeClick={(_, n) => select(n.id)}
     onNodesChange={(changes) => {
       if (!update || ![...changes].some((c) => c.type === "position" && c.position)) return;
@@ -53,9 +81,10 @@ export function GraphEditor({ flow, data, set }: { flow: Workflow; data: Catalog
   function update(changes: Partial<Workflow>) { show(undefined); set({ ...flow, ...changes }); }
   function patch(value: Placement) { update({ nodes: flow.nodes.map((n) => n.id === value.id ? value : n) }); }
   function edge(value: Edge) { update({ edges: flow.edges.map((e) => e.id === value.id ? value : e) }); }
-  function link(source: string, target: string) {
+  function link(source: string, target: string, port?: string | null) {
     const from = flow.nodes.find((n) => n.id === source)!;
-    const outcome = outcomes(from).find((o) => !flow.edges.some((e) => e.from === source && e.outcome === o)) ?? outcomes(from)[0];
+    const names = outcomes(from);
+    const outcome = port != null ? names[Number(port)] : names.find((o) => !flow.edges.some((e) => e.from === source && e.outcome === o)) ?? names[0];
     if (!outcome || !target) return;
     update({ edges: [...flow.edges, { id: crypto.randomUUID(), from: source, to: target, outcome }] });
     select(source);
@@ -76,7 +105,7 @@ export function GraphEditor({ flow, data, set }: { flow: Workflow; data: Catalog
       <button type="button" className="push" onClick={async () => show(await command<string[]>("validate", { value: flow }))}>Validate</button>
     </div>
     {issues && <div role="status">{issues.length ? issues.map((m) => <p key={m} className="error">{m}</p>) : "Ready to run"}</div>}
-    <Graph flow={flow} selected={key} select={select} update={(nodes) => update({ nodes })} connect={({ source, target }) => link(source, target)}/>
+    <Graph flow={flow} library={data} selected={key} select={select} update={(nodes) => update({ nodes })} connect={({ source, target, sourceHandle }) => link(source, target, sourceHandle)}/>
     <div className="row wrap"><label className="row">Placement<select value={key ?? ""} onChange={(e) => select(e.target.value)}>{flow.nodes.map((n) => <option key={n.id}>{n.id}</option>)}</select></label>
       {node && current && <>{(["x", "y"] as const).map((axis) => <label key={axis} className="row">{axis}<input className="coordinate" type="number" value={Math.round(current[axis])} onChange={(e) => patch({ ...node, [axis]: Number(e.target.value) })}/></label>)}
         <button className="push" type="button" onClick={() => {

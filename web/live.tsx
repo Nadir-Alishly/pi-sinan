@@ -3,12 +3,12 @@ import { Pause, Play, Square } from "lucide-react";
 import type { Run, Attempt } from "../src/engine.js";
 import type { Activity } from "../src/inspect.js";
 import { command, modes, type Summary } from "./api";
-import { Graph } from "./graph";
+import { Graph, type GraphLibrary } from "./graph";
 import type { Usage } from "../src/usage.js";
 import { totals } from "../src/totals.js";
 import { money } from "./usage";
 
-interface Details { run: Run; usage: Usage[]; activity: Activity[]; documents: Record<string, string> }
+interface Details extends GraphLibrary { run: Run; usage: Usage[]; activity: Activity[]; documents: Record<string, string> }
 
 function elapsed(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -100,7 +100,7 @@ export function Live({ task, back }: { task: Summary; back: () => void }) {
       {!terminal && run.attempts.filter((a) => !a.stale && a.state === "question").map((a) => <Question key={a.id} task={task.id} run={run} attempt={a}/>)}
       <div className="row wrap"><button aria-pressed={!timeline} onClick={() => toggle(false)}>Graph</button><button aria-pressed={timeline} onClick={() => toggle(true)}>Timeline</button>
         <small className="push">Orchestrator · {run.flow.orchestrator}</small></div>
-      {!timeline && <Graph flow={run.flow} run={run} selected={selected} select={select}/>}
+      {!timeline && <Graph flow={run.flow} library={details} run={run} selected={selected} select={select}/>}
       {timeline && <section className="stack"><Transcript rows={activity}/></section>}
       <div className="grid">{agents.map((agent) => {
         const assigned = jobs.filter((j) => j.agent === agent);

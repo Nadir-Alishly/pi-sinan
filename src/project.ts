@@ -11,7 +11,7 @@ export function projectPort(root: string) {
   return 15000 + createHash("sha256").update(root).digest().readUInt32BE() % 16000;
 }
 
-function directory(path: string) {
+export function directory(path: string) {
   if (!lstatSync(path, { throwIfNoEntry: false })) mkdirSync(path, { mode: 0o700, recursive: true });
   if (!lstatSync(path).isDirectory()) throw new Error(`Expected a directory, not a link or file: ${path}`);
 }
