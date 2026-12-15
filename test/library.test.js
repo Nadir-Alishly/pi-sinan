@@ -20,6 +20,7 @@ test("global library protects user edits, references and draft workflows", (t) =
   const [w] = lib.workflows;
   assert.deepEqual(validate(w, lib, resources), []);
   assert.ok(lib.agents.every((a) => a.effort === "default"));
+  assert.match(validate(w, lib, { ...resources, models: [] }).join(), /builder: unavailable model fixture\/test.*Agents/);
   const [job] = lib.jobs;
   assert.throws(() => changeDefinition("jobs", job.id, null, revision(job)), /referenced/);
   changeDefinition("jobs", job.id, { ...job, skill: "My new skill" }, revision(job));

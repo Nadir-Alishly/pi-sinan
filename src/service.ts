@@ -2,7 +2,7 @@ import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { validate, workflow, type ResolvedAgent, type Resources } from "./definitions.js";
+import { agent as agentSchema, modelIssue, validate, workflow, type ResolvedAgent, type Resources } from "./definitions.js";
 import { automatic, proposal, resolveQuestion, unattended, workspaceStamp, type Question } from "./recovery.js";
 import { generate } from "./generate.js";
 import { projectUsage, taskUsage } from "./usage.js";
@@ -51,7 +51,8 @@ export class Service {
     const models = (await this.runtime.getAvailable()).map((model) => {
       const { provider, id } = model;
       const level = prefs.getModelThinkingLevel(provider, id) ?? prefs.getDefaultThinkingLevel() ?? "medium";
-      return { provider, id, levels: this.pi.getSupportedThinkingLevels(model), defaultEffort: this.pi.clampThinkingLevel(model, level) };
+      return { provider, providerName: this.runtime.getProvider(provider)?.name, id,
+        levels: this.pi.getSupportedThinkingLevels(model), defaultEffort: this.pi.clampThinkingLevel(model, level) };
     });
     const { skills } = this.pi.loadSkills({ cwd: this.root, agentDir: this.pi.getAgentDir(), skillPaths: [], includeDefaults: true });
     return { models, tools: ["read", "ls", "grep", "find", "bash", "edit", "write"],
@@ -284,6 +285,10 @@ export class Service {
     }
     if (cmd.action === "saveDefinition") {
       const kind = z.enum(["agents", "jobs", "types", "workflows"]).parse(cmd.kind);
+      if (kind === "agents" && cmd.value !== null) {
+        const issue = modelIssue(agentSchema.parse(cmd.value), await this.resources());
+        if (issue) throw new Error(issue);
+      }
       changeDefinition(kind, z.string().parse(cmd.id), cmd.value, z.string().optional().parse(cmd.previous));
       this.notify();
       return { ok: true };

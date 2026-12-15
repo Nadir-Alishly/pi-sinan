@@ -5,10 +5,12 @@ import type { Agent, Job, JobType, Library, Resources, Workflow } from "../src/d
 import { command } from "./api";
 import { GraphEditor } from "./graph";
 import { Generate } from "./generate";
+import { ModelSelect, modelLabel } from "./picker";
 
 export interface Catalog extends Library {
   manualRoutes?: boolean;
   generation?: boolean;
+  providerWarning?: string;
   versions: Record<keyof Library, Record<string, string>>;
   errors: Record<string, string[]>;
   resources: Omit<Resources, "skills"> & { skills: string[] };
@@ -20,7 +22,9 @@ async function catalog() {
     data.types = [general];
     for (const job of data.jobs) job.type = general.id;
   }
-  return { ...data, legacyJobs };
+  data.resources.models.sort((a, b) => a.id.localeCompare(b.id) || a.provider.localeCompare(b.provider));
+  const legacyAgents = data.resources.models.some((m) => !m.levels);
+  return { ...data, legacyJobs, legacyAgents };
 }
 
 const kinds = { Agents: "agents", Jobs: "jobs", Types: "types", Workflows: "workflows" } as const;
@@ -49,14 +53,27 @@ function blank(section: Section): Item {
   return { ...fields, category: "", nodes: [{ id: "start", kind: "start" }], edges: [] };
 }
 
+function agentModel(data: Catalog, item: Agent) {
+  const selected = data.resources.models.find((m) => m.provider === item.provider && m.id === item.model);
+  const unsupported = item.effort !== "default" && selected?.levels && !selected.levels.includes(item.effort);
+  const missing = item.model && !selected ? `Unavailable: ${item.model} · ${item.provider}` : undefined;
+  const piDefault = selected?.defaultEffort ? `Pi default (${selected.defaultEffort})` : "Pi default";
+  return { selected, unsupported, missing, piDefault };
+}
+
 function AgentFields({ data, item, set }: { data: Catalog; item: Agent; set: (value: Agent) => void }) {
-  const models = data.resources.models;
+  const { selected, unsupported, missing, piDefault } = agentModel(data, item);
   return <>
-    <label>Model<select required value={models.findIndex((v) => v.provider === item.provider && v.id === item.model)} onChange={(e) => {
-      const model = models[Number(e.target.value)]; set({ ...item, provider: model.provider, model: model.id });
-    }}><option value={-1} disabled>{item.model || "Select a Pi model"}</option>{models.map((m, index) => <option value={index} key={`${m.provider}/${m.id}`}>{m.provider}/{m.id}</option>)}</select></label>
-    {!models.length && <p>Configure a provider in Pi to choose a model.</p>}
-    <label>Effort<select value={item.effort} onChange={(e) => set({ ...item, effort: e.target.value as Agent["effort"] })}><option value="default">Pi default</option>{["off", "minimal", "low", "medium", "high", "xhigh", "max"].map((v) => <option key={v}>{v}</option>)}</select></label>
+    <ModelSelect models={data.resources.models} selected={selected} missing={missing}
+      onChange={(m) => set({ ...item, provider: m.provider, model: m.id })}/>
+    {missing && <small role="alert" className="error">Check {item.provider} in Pi and restart the runner, or choose another model. The saved model hasn’t changed.</small>}
+    <label>Thinking level<select required disabled={!selected?.levels} value={unsupported ? "" : item.effort}
+      onChange={(e) => set({ ...item, effort: e.target.value as Agent["effort"] })}>
+      {unsupported && <option value="" disabled>Unsupported: {item.effort}</option>}
+      <option value="default">{piDefault}</option>
+      {(selected?.levels ?? (item.effort === "default" ? [] : [item.effort])).map((v) => <option key={v} value={v}>{v}</option>)}
+    </select></label>
+    {unsupported && <small role="alert" className="error">This model doesn’t support {item.effort}. Choose Pi default or a supported level.</small>}
     {(["tools", "skills"] as const).map((key) => <fieldset key={key}><legend>Allowed {key}</legend><div className="row wrap">
       {[...new Set([...item[key], ...data.resources[key]])].map((v) => <label className="row" key={v}><input type="checkbox" checked={item[key].includes(v)} onChange={(e) => set({ ...item, [key]: e.target.checked ? [...item[key], v] : item[key].filter((s) => s !== v) })}/>{v}</label>)}
       {!data.resources[key].length && <small>No {key} available.</small>}
@@ -93,7 +110,10 @@ export function LibraryPage({ section: page }: { section: Section }) {
   const [saving, pending] = useState(false);
   useEffect(() => { void catalog().then(load); }, []);
   if (!data) return <p>Loading library…</p>;
-  const readOnly = (page === "Jobs" && data.legacyJobs) || (page === "Workflows" && !data.manualRoutes);
+  const readOnly = (kind === "agents" && data.legacyAgents) || (page === "Jobs" && data.legacyJobs) || (page === "Workflows" && !data.manualRoutes);
+  const canGenerate = data.generation && !readOnly && (!data.legacyAgents || kind === "jobs");
+  const model = item && "tools" in item && agentModel(data, item);
+  const invalidModel = model && (!model.selected || model.unsupported);
   const Symbol = section === "Agents" ? Bot : section === "Jobs" ? FileText : section === "Types" ? Tags : Graph;
   function edit(value?: Item) {
     setPrevious(value ? data!.versions[kind][value.id] : undefined);
@@ -103,7 +123,7 @@ export function LibraryPage({ section: page }: { section: Section }) {
     w.nodes.some((n) => n.kind === "job" && (kind === "agents" ? n.agent : kind === "jobs" ? n.job : null) === item.id)));
   function cancel() { set(undefined); review([]); }
   async function save(value: Item | null) {
-    if (!item || saving || readOnly) return;
+    if (!item || saving || readOnly || (value && invalidModel)) return;
     pending(true);
     try {
       await command("saveDefinition", { kind, id: item.id, value, previous });
@@ -125,7 +145,7 @@ export function LibraryPage({ section: page }: { section: Section }) {
       <h2>{"nodes" in item && item.name ? item.name : `${drafts.length ? "Review" : previous ? "Edit" : "New"} ${singular}`}</h2>
       <button type="button" className="push" disabled={saving} onClick={cancel}>Cancel</button>
       {previous && !readOnly && <button type="button" disabled={!!used?.length || (kind === "types" && item.id === general.id)} onClick={() => { if (confirm(`Delete ${item.name} globally?`)) void save(null); }}>Delete</button>}
-      <button className="primary" disabled={saving || readOnly}>{drafts.length > 1 ? `Save ${singular} & continue` : "Save"}</button></div>
+      <button className="primary" disabled={saving || readOnly || invalidModel}>{drafts.length > 1 ? `Save ${singular} & continue` : "Save"}</button></div>
     {drafts.length > 1 && <div className="card reviewNote">
       <strong>For {drafts.at(-1)!.name}</strong>
       <p>Next: {drafts.slice(1).map((d) => d.name).join(" → ")}</p>
@@ -139,6 +159,7 @@ export function LibraryPage({ section: page }: { section: Section }) {
       <label>Category<input value={item.category} onChange={(e) => set({ ...item, category: e.target.value })}/></label>
     </GraphEditor> : fields}
     {used?.length ? <small>Used by {used.map((w) => w.name).join(", ")}</small> : null}
+    {"tools" in item && readOnly && <p role="status">This older runner cannot check thinking levels. Restart it after active tasks finish to edit agents.</p>}
     {"tools" in item && <AgentFields data={data} item={item} set={set}/>}
     {"color" in item && <fieldset className="row wrap palette"><legend>Color</legend>
       {Object.entries(palette).map(([name, color]) => <label className="row" key={name}>
@@ -152,7 +173,7 @@ export function LibraryPage({ section: page }: { section: Section }) {
       {page === "Jobs" && !readOnly && (["Jobs", "Types"] as const).map((s) => <button key={s} aria-pressed={s === section} onClick={() => { search(""); switchTo(s); }}>{s === "Jobs" ? "All jobs" : "Job types"}</button>)}
       {section === "Workflows" && ["", ...new Set(data.workflows.map((w) => w.category).filter(Boolean))].map((v) => <button key={v} aria-pressed={v === category} onClick={() => choose(v)}>{v || "All"}</button>)}
       <input className="push" type="search" placeholder={`Search ${kind}`} aria-label={`Search ${kind}`} value={filter} onChange={(e) => search(e.target.value)}/>
-      {kind !== "types" && <button className="generateButton" disabled={!data.generation || readOnly} onClick={() => generate(true)}><Sparkles/>Generate with AI</button>}
+      {kind !== "types" && <button className="generateButton" disabled={!canGenerate} onClick={() => generate(true)}><Sparkles/>Generate with AI</button>}
       <button className="primary" disabled={readOnly} onClick={() => edit()}><Plus/>New {singular}</button>
     </div>
     {generating && kind !== "types" && <Generate kind={kind} models={data.resources.models} close={() => generate(false)} review={(result) => {
@@ -160,15 +181,20 @@ export function LibraryPage({ section: page }: { section: Section }) {
       if (result.workflow) queue.push(result.workflow);
       generate(false); setPrevious(undefined); review(queue); set(queue[0]); search(""); choose("");
     }}/>}
-    {(!data.generation || readOnly) && <p role="status">An older runner is active. Restart it after active tasks finish to enable {readOnly ? "editing and " : ""}AI generation.</p>}
+    {!canGenerate && <p role="status">An older runner is active. Restart it after active tasks finish to enable {readOnly ? "editing and " : ""}AI generation.</p>}
+    {data.providerWarning && <p role="status" className="error">{data.providerWarning}</p>}
     <h3>Global {kind} · {rows.length}</h3>
     <div className="grid">{rows.map((v) => {
       const type = "color" in v ? v : "type" in v ? data.types.find((t) => t.id === v.type) : undefined;
+      const model = "tools" in v && agentModel(data, v);
       return <button key={v.id} className="card tile" style={type && { borderColor: type.color, backgroundColor: `${type.color}24` }} onClick={() => edit(v)}>
       <div className="row"><Symbol style={{ color: type?.color }}/><strong>{v.name}</strong></div>
       <small style={{ color: type?.color }}>{"category" in v ? v.category : "type" in v ? type?.name ?? `Missing: ${v.type}` : v.id}</small>
       <span>{v.description}</span>
-      <small>{"nodes" in v ? `${v.nodes.filter((n) => n.kind === "job").length} jobs · ${data.errors[v.id].length ? "Draft" : "Ready"}` : "tools" in v ? `${v.model} · ${v.effort}` : "outcomes" in v ? v.outcomes.join(" · ") : `${data.jobs.filter((j) => j.type === v.id).length} jobs`}</small>
+      {model && "tools" in v ? <small>
+        {model.selected ? modelLabel(model.selected) : model.missing}<br/>
+        {v.effort === "default" ? model.piDefault : `${model.unsupported ? "Unsupported" : "Thinking"}: ${v.effort}`}
+      </small> : <small>{"nodes" in v ? `${v.nodes.filter((n) => n.kind === "job").length} jobs · ${data.errors[v.id].length ? "Draft" : "Ready"}` : "outcomes" in v ? v.outcomes.join(" · ") : `${data.jobs.filter((j) => j.type === v.id).length} jobs`}</small>}
     </button>; })}{!readOnly && <button className="card empty" onClick={() => edit()}><Plus/>New {singular}</button>}</div>
   </>;
 }

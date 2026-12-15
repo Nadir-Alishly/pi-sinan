@@ -21,8 +21,10 @@ export async function scriptedProvider(t, agentDir) {
   await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
   t.after(() => provider.close());
   mkdirSync(agentDir);
+  const api = { baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, api: "openai-completions", apiKey: "fixture" };
   writeFileSync(join(agentDir, "models.json"), JSON.stringify({ providers: {
-    fixture: { baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, api: "openai-completions", apiKey: "fixture", models: [{ id: "local" }] },
+    fixture: { ...api, models: [{ id: "local" }] },
+    second: { ...api, name: "Local Reasoner", models: [{ id: "local", reasoning: true, thinkingLevelMap: { off: null, minimal: null } }] },
   } }));
   return replies;
 }

@@ -81,7 +81,8 @@ The fourth distinct Return to one placement requires user intervention in all mo
 - **Older runner after an update:** refresh the dashboard. If the library warns that the runner is older, wait for active work to finish. Verify the process identified by the `pid` in this project’s `.sinan/runner.json` is its Sinan runner, stop that process, then reopen `/sinan`. Closing the tab or Pi alone does not restart a detached runner.
 - **Cannot connect:** reopen `/sinan` from the project. A restarted runner has a new local link. If the chosen port is occupied by another process, resolve that conflict first. There is no system startup service; after a reboot or runner crash, reconnect to load saved work.
 - **Interrupted job:** inspect the last activity, affected files and any surviving external commands before authorizing recovery. If a result cannot be established, Sinan holds the attempt for reconciliation rather than blindly repeating a write.
-- **Draft or missing model:** validate the workflow. Check Pi provider configuration, referenced job skills and agent tools. Initialize with a configured model or update the starter agents. Reinitializing does not overwrite user edits.
+- **Draft or missing model:** validate the workflow. In **Agents**, check the model and its provider together. If the saved model is unavailable, configure the provider in Pi and restart the runner, or explicitly choose a replacement. For unsupported thinking levels, choose **Pi default** or a supported override. Check referenced job skills and tools too. Reinitializing does not overwrite user edits.
+- **Upgrading older runners:** after active tasks finish, restart all project runners before saving agents with **Pi default**. Older versions cannot read the new `"effort": "default"` setting.
 - **Invalid result:** the worker gets one report-only correction. If that fails, review the incident and the job's outcome and handoff instructions.
 
 ## Verification

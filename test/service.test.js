@@ -86,6 +86,11 @@ test("model levels follow Pi per-model settings, global settings and supported l
   const plain = (await service.resources()).models.find((m) => m.provider === "fixture");
   assert.deepEqual(plain.levels, ["off"]);
   assert.equal(plain.defaultEffort, "off");
+  const draft = { id: "draft", name: "Draft", provider: "fixture", model: "script", effort: "high", tools: [], skills: [] };
+  const save = (value) => service.command({ action: "saveDefinition", kind: "agents", id: draft.id, value });
+  await assert.rejects(save(draft), /fixture\/script does not support thinking level high/);
+  await assert.rejects(save({ ...draft, provider: "missing" }), /unavailable model missing\/script/);
+  await save({ ...draft, effort: "default" });
   const session = await openSession(pi, service.runtime, { root: service.root, role: "generator", agent: "generator",
     provider: entry.provider, model: entry.id, effort: entry.defaultEffort, tools: [], skills: [] });
   try { assert.equal(session.thinkingLevel, "low"); } finally { session.dispose(); }

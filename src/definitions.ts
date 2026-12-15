@@ -43,7 +43,7 @@ export interface Library {
   workflows: Workflow[];
 }
 export interface Resources {
-  models: { provider: string; id: string; levels: Effort[]; defaultEffort: Effort }[];
+  models: { provider: string; providerName?: string; id: string; levels: Effort[]; defaultEffort: Effort }[];
   tools: string[];
   skills: Record<string, string>;
 }

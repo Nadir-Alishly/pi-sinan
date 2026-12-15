@@ -7,7 +7,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { connect } from "../dist/client.js";
 import { taskCommand } from "../dist/commands.js";
-import { installStarter } from "../dist/library.js";
+import { changeDefinition, installStarter, readLibrary } from "../dist/library.js";
 import { initProject } from "../dist/project.js";
 
 test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) => {
@@ -19,6 +19,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   mkdirSync(root);
   initProject(root);
   installStarter({ provider: "fixture", id: "local" });
+  changeDefinition("agents", "missing", { id: "missing", name: "Disconnected agent", provider: "retired", model: "local", effort: "high", tools: [], skills: [] });
   const runner = await connect(root);
   t.after(() => { process.kill(runner.pid); rmSync(home, { recursive: true, force: true }); });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || (existsSync("/usr/bin/chromium-browser") ? "/usr/bin/chromium-browser" : undefined) });
@@ -55,6 +56,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
     delete json.versions.types;
     delete json.manualRoutes;
     delete json.generation;
+    for (const model of json.resources.models) { delete model.levels; delete model.defaultEffort; }
     for (const job of json.jobs) delete job.type;
     await route.fulfill({ response, json });
   };
@@ -71,6 +73,10 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.getByRole("button", { name: "Workflows", exact: true }).click();
   await page.getByText("Plan, build and review", { exact: true }).click();
   await page.getByText(/cannot save line adjustments/).waitFor();
+  assert.ok(await page.getByRole("button", { name: "Save", exact: true }).isDisabled());
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page.getByText("builder", { exact: true }).first().click();
+  await page.getByText(/older runner cannot check thinking levels/).waitFor();
   assert.ok(await page.getByRole("button", { name: "Save", exact: true }).isDisabled());
   await page.unroute("**/command", legacy);
   await page.getByRole("button", { name: "Home", exact: true }).click();
@@ -98,10 +104,28 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.getByText("Build", { exact: true }).first().click();
   assert.ok(await page.getByText("Delete", { exact: true }).isDisabled());
   await page.getByRole("button", { name: "Agents", exact: true }).click();
+  const model = page.getByLabel("Pi model");
+  const level = page.getByLabel("Thinking level");
+  const saveAgent = page.getByRole("button", { name: "Save", exact: true });
+  await page.getByText("Disconnected agent", { exact: true }).click();
+  assert.equal(await model.locator("option:checked").textContent(), "Unavailable: local · retired");
+  assert.ok(await saveAgent.isDisabled());
+  assert.equal(await level.inputValue(), "high");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(readLibrary().agents.find((a) => a.id === "missing").provider, "retired");
   await page.getByText("New agent", { exact: true }).first().click();
   await page.getByLabel("Name", { exact: true }).fill("Scout");
   await page.getByLabel("ID", { exact: true }).fill("scout");
-  await page.getByRole("combobox", { name: /Model/ }).selectOption({ label: "fixture/local" });
+  assert.equal(await level.inputValue(), "default");
+  await model.selectOption({ label: "local · Local Reasoner (second)" });
+  assert.deepEqual(await level.locator("option").allTextContents(), ["Pi default (medium)", "low", "medium", "high"]);
+  await level.selectOption("high");
+  await model.selectOption({ label: "local · fixture" });
+  await page.getByRole("alert").filter({ hasText: /doesn’t support high/ }).waitFor();
+  assert.ok(await saveAgent.isDisabled());
+  await level.selectOption("default");
+  assert.deepEqual(await level.locator("option").allTextContents(), ["Pi default (off)", "off"]);
+  if (process.env.SINAN_SCREEN) await page.screenshot({ path: `${process.env.SINAN_SCREEN}.agent.png` });
   await page.getByLabel("read", { exact: true }).check();
   await page.getByLabel("Description", { exact: true }).fill("Plans changes");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -109,8 +133,14 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   const second = join(home, "second");
   mkdirSync(second);
   initProject(second);
-  const { readLibrary } = await import("../dist/library.js");
   assert.equal(readLibrary().agents.find((a) => a.id === "scout").effort, "default");
+  await page.getByText("Scout", { exact: true }).click();
+  await model.selectOption({ label: "local · Local Reasoner (second)" });
+  await level.selectOption("high");
+  await saveAgent.click();
+  await page.getByText("Plans changes", { exact: true }).waitFor();
+  const scout = readLibrary().agents.find((a) => a.id === "scout");
+  assert.deepEqual([scout.provider, scout.model, scout.effort], ["second", "local", "high"]);
   await page.getByRole("button", { name: "Workflows", exact: true }).click();
   await page.getByRole("button", { name: "New workflow" }).first().click();
   const axis = (name) => page.getByRole("spinbutton", { name, exact: true });
@@ -351,7 +381,8 @@ async function checkGeneration(page, replies, readLibrary) {
     await button("Generate with AI").click();
     await page.getByLabel("Prompt", { exact: true }).fill(prompt);
     assert.ok(await button("Generate").isDisabled());
-    await page.getByLabel("Pi model").selectOption({ label: "fixture/local" });
+    await page.getByLabel("Pi model").selectOption({ label: "local · fixture" });
+    await page.getByText("Thinking level: Pi default (off)").waitFor();
   };
   const agent = { id: "proofreader", name: "Proofreader", provider: "fixture", model: "local", effort: "off", tools: ["read"], skills: [] };
   const job = { id: "proofread", name: "Proofread", skill: "Check the text", outcomes: ["checked"] };

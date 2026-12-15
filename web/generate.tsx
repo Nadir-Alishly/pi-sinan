@@ -3,6 +3,7 @@ import { Sparkles, X } from "lucide-react";
 import type { Drafts } from "../src/generate.js";
 import type { Resources } from "../src/definitions.js";
 import { command } from "./api";
+import { ModelSelect } from "./picker";
 
 const examples = {
   workflows: "Plan a release, run checks in parallel, then ask me to approve it.",
@@ -15,7 +16,7 @@ export function Generate({ kind, models, close, review }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [prompt, setPrompt] = useState("");
-  const [index, choose] = useState("");
+  const [selected, choose] = useState<Resources["models"][number]>();
   const [pending, wait] = useState(false);
   const [error, warn] = useState("");
   const name = kind.slice(0, -1);
@@ -23,9 +24,9 @@ export function Generate({ kind, models, close, review }: {
   return <dialog ref={dialog} className="card generate" aria-labelledby="generate-title" onClose={close}>
     <form className="stack" onSubmit={async (e) => {
       e.preventDefault();
-      if (pending || !prompt.trim() || !index) return;
+      if (pending || !prompt.trim() || !selected) return;
       wait(true); warn("");
-      const { provider, id } = models[Number(index)];
+      const { provider, id } = selected;
       try {
         const drafts = await command<Drafts>("generate", { kind, prompt, provider, model: id });
         if (dialog.current?.open) review(drafts);
@@ -37,16 +38,14 @@ export function Generate({ kind, models, close, review }: {
       </div>
       <label>Prompt<textarea autoFocus required maxLength={16000} rows={5} value={prompt} disabled={pending}
         placeholder={examples[kind]} onChange={(e) => setPrompt(e.target.value)}/></label>
-      <label>Pi model<select required value={index} disabled={pending || !models.length} onChange={(e) => choose(e.target.value)}>
-        <option value="" disabled>{models.length ? "Choose a model…" : "Configure a provider in Pi first"}</option>
-        {models.map((m, i) => <option key={i} value={i}>{m.provider}/{m.id}</option>)}
-      </select></label>
+      <ModelSelect models={models} selected={selected} onChange={choose} disabled={pending}/>
+      {selected?.defaultEffort && <small>Thinking level: Pi default ({selected.defaultEffort})</small>}
       <small>Generate sends your prompt and relevant library metadata to this model. Provider charges may apply. No workspace tools are enabled.</small>
       <small>{kind === "workflows" ? "Review and save any proposed agents and jobs before the workflow." : "You can edit the draft before saving it."}</small>
       {error && <div role="alert" className="error">{error}</div>}
       {pending && <small role="status">Generating… Closing discards the result but does not stop the model call.</small>}
       <div className="row"><button type="button" className="push" onClick={() => dialog.current?.close()}>{pending ? "Discard" : "Cancel"}</button>
-        <button className="primary" disabled={pending || !index || !prompt.trim()}><Sparkles/>Generate</button>
+        <button className="primary" disabled={pending || !selected || !prompt.trim()}><Sparkles/>Generate</button>
       </div>
     </form>
   </dialog>;

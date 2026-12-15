@@ -229,7 +229,7 @@ export function GraphEditor({ flow, data, set, children }: {
     </section>
     <section className="agentDock" aria-label="Agent library">
       <h3>Agent library · {data.agents.length}</h3>
-      <div className="row">{data.agents.map((a) => <button type="button" className="card" key={a.id} title={a.description || a.model}
+      <div className="row">{data.agents.map((a) => <button type="button" className="card" key={a.id} title={`${a.name} · ${a.model} · ${a.provider}${a.description ? ` — ${a.description}` : ""}`}
         disabled={node?.kind !== "job"} aria-pressed={node?.kind === "job" && node.agent === a.id}
         onClick={() => { if (node?.kind === "job") { patch({ ...node, agent: a.id }); setTab("Job"); } }}>
         <Bot/><span><strong>{a.name}</strong><small>{a.model} · {flow.nodes.filter((n) => n.kind === "job" && n.agent === a.id).length} jobs</small></span>

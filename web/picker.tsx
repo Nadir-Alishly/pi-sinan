@@ -1,6 +1,24 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Folder, Hand, ListChecks, ShieldAlert, ShieldCheck, Sparkles, Workflow } from "lucide-react";
+import type { Resources } from "../src/definitions.js";
 import { command, modes, type Choices } from "./api";
+
+type Model = Resources["models"][number];
+
+export function modelLabel({ id, provider, providerName }: Model) {
+  const name = providerName && providerName !== provider ? `${providerName} (${provider})` : provider;
+  return `${id} · ${name}`;
+}
+
+export function ModelSelect({ models, selected, onChange, missing, disabled }: {
+  models: Model[]; selected?: Model; onChange: (model: Model) => void; missing?: string; disabled?: boolean;
+}) {
+  return <label>Pi model<select required disabled={disabled || !models.length} value={selected ? models.indexOf(selected) : ""}
+    onChange={(e) => onChange(models[Number(e.target.value)])}>
+    <option value="" disabled>{missing ?? (models.length ? "Choose a model…" : "Configure a provider in Pi first")}</option>
+    {models.map((m, i) => <option key={i} value={i}>{modelLabel(m)}</option>)}
+  </select></label>;
+}
 
 interface Option {
   value: string;
