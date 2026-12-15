@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, Folder } from "lucide-react";
-import { command } from "./api";
+import { Check, ChevronDown, Folder, Hand, ListChecks, ShieldAlert, ShieldCheck, Sparkles, Workflow } from "lucide-react";
+import { command, modes, type Choices } from "./api";
 
 interface Option {
   value: string;
@@ -38,7 +38,11 @@ export function Picker({ label, title, value, options, onChange, onOpen, childre
       onToggle={(e) => {
         const shown = e.newState === "open";
         setOpen(shown);
-        if (shown) e.currentTarget.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
+        if (shown) {
+          const selected = e.currentTarget.querySelector<HTMLButtonElement>('[aria-selected="true"]') ?? e.currentTarget.querySelector("button");
+          selected?.focus({ preventScroll: true });
+          selected?.scrollIntoView({ block: "nearest" });
+        }
       }}
       onKeyDown={(e) => {
         const items = [...e.currentTarget.querySelectorAll("button")];
@@ -55,6 +59,39 @@ export function Picker({ label, title, value, options, onChange, onOpen, childre
         }}>{option.icon}<span>{option.name}<small>{option.description}</small></span>{value === option.value && <Check className="push"/>}</button>)}
     </div>
   </>;
+}
+
+type Mode = keyof typeof modes;
+const modeOptions = [
+  { value: "ask", name: modes.ask, icon: <Hand/>, description: "Ask before recovering from unexpected events." },
+  { value: "auto", name: modes.auto, icon: <ShieldCheck/>, description: "Try one routine fix, then ask if still blocked." },
+  { value: "persistent", name: modes.persistent, icon: <ShieldAlert/>, caution: true, description: "Try up to three fixes and adjust routes within your permissions." },
+] as const;
+
+export function ModePicker({ value, onChange }: { value: Mode; onChange: (v: Mode) => void }) {
+  const current = modeOptions.find((v) => v.value === value)!;
+  return <Picker title="How should Sinan handle unexpected events?" label={`Mode: ${current.name}`} value={value}
+    options={[...modeOptions]} onChange={(v) => onChange(v as Mode)}>
+    {current.icon}<span>Mode: {current.name}</span>
+  </Picker>;
+}
+
+export function WorkflowPicker({ data, value, onChange, manual = false }: {
+  data: Choices; value: string; onChange: (v: string) => void; manual?: boolean;
+}) {
+  const options = [
+    ...(!manual ? [
+      { value: "", name: "Ask each time", description: "Choose a workflow when the task starts.", icon: <ListChecks/> },
+      { value: "auto", name: "Auto", description: "Let the selector agent match the request to a workflow.", icon: <Sparkles/> },
+    ] : []),
+    ...data.workflows.map((w) => ({ value: w.id, name: w.name, icon: <Workflow/>,
+      description: w.description || w.category || `${w.nodes.filter((n) => n.kind === "job").length} jobs` })),
+  ];
+  const current = options.find((o) => o.value === value);
+  const name = current?.name ?? "Choose…";
+  return <Picker title="Which workflow should run?" label={`Workflow: ${name}`} value={value} options={options} onChange={onChange}>
+    {current?.icon ?? <Workflow/>}<span>Workflow: {name}</span>
+  </Picker>;
 }
 
 const projectName = (root: string) => root.split(/[\\/]/).at(-1) || root;

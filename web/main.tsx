@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ArrowUp, Bot, CheckSquare, Folder, House, FileText, PanelLeft, Search, Settings2, Workflow } from "lucide-react";
 import { command, events, modes, type Choices, type Summary } from "./api";
 import type { Task } from "../src/tasks.js";
-import { Projects } from "./picker";
+import { ModePicker, Projects, WorkflowPicker } from "./picker";
 import { UsageChart } from "./usage";
 import { Live } from "./live";
 import { LibraryPage } from "./library";
@@ -12,13 +12,6 @@ import "./style.css";
 const pages = { Home: House, Tasks: CheckSquare, Workflows: Workflow, Jobs: FileText, Agents: Bot, Settings: Settings2 };
 type Page = keyof typeof pages;
 
-function workflowOptions(data: Choices) {
-  return <><option value="auto">Auto</option>{data.workflows.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</>;
-}
-function modeOptions() {
-  return Object.entries(modes).map(([key, label]) => <option key={key} value={key}>{label}</option>);
-}
-
 function Preferences({ data }: { data: Choices }) {
   const [prefs, set] = useState(data.prefs);
   const [saved, mark] = useState(false);
@@ -26,8 +19,10 @@ function Preferences({ data }: { data: Choices }) {
     e.preventDefault(); await command("settings", { settings: prefs }); mark(true);
   }}>
     <h2>Project settings</h2>
-    <label>Default workflow<select value={prefs.workflow ?? ""} onChange={(e) => set({ ...prefs, workflow: e.target.value || undefined })}><option value="">Ask each time</option>{workflowOptions(data)}</select></label>
-    <label>Default recovery<select value={prefs.mode} onChange={(e) => set({ ...prefs, mode: e.target.value as typeof prefs.mode })}>{modeOptions()}</select></label>
+    <fieldset className="row wrap"><legend>Task defaults</legend>
+      <WorkflowPicker data={data} value={prefs.workflow ?? ""} onChange={(workflow) => { mark(false); set({ ...prefs, workflow: workflow || undefined }); }}/>
+      <ModePicker value={prefs.mode} onChange={(mode) => { mark(false); set({ ...prefs, mode }); }}/>
+    </fieldset>
     <label>Selector agent<select value={prefs.selector ?? ""} onChange={(e) => set({ ...prefs, selector: e.target.value || undefined })}><option value="">None</option>{data.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
     <fieldset><legend>Tools allowed during unattended recovery</legend>
       {[...new Set(data.agents.flatMap((a) => a.tools))].map((tool) => <label className="row" key={tool}><input type="checkbox" checked={prefs.unattendedTools.includes(tool)} onChange={(e) => set({ ...prefs, unattendedTools: e.target.checked ? [...prefs.unattendedTools, tool] : prefs.unattendedTools.filter((v) => v !== tool) })}/>{tool}</label>)}
@@ -52,11 +47,11 @@ function Composer({ data, open }: { data: Choices; open: (task: string) => void 
         open(task.id);
       } finally { setPending(false); }
     }}>
-      <textarea aria-label="Describe the task" rows={3} placeholder="Describe the task. Choose a workflow and recovery mode." required value={text} onChange={(e) => setText(e.target.value)} />
+      <textarea aria-label="Describe the task" rows={3} placeholder="Describe the task. Choose a workflow and mode." required value={text} onChange={(e) => setText(e.target.value)} />
       {show && <textarea aria-label="Project files" placeholder="Project-relative file paths, one per line" value={files} onChange={(e) => attach(e.target.value)}/>}
       <div className="row wrap"><button type="button" aria-label="Attach files from the project" onClick={() => toggle(!show)}><Folder/>{files && files.split("\n").length}</button>
-        <label className="row"><Workflow/>Workflow:<select value={workflow} onChange={(e) => choose(e.target.value)}><option value="">Choose…</option>{workflowOptions(data)}</select></label>
-        <label className="row">Recovery:<select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>{modeOptions()}</select></label>
+        <WorkflowPicker data={data} value={workflow} onChange={choose}/>
+        <ModePicker value={mode} onChange={setMode}/>
         <button className="primary push" disabled={pending || !text.trim()} aria-label="Start task"><ArrowUp/></button>
       </div>
     </form></>;
@@ -71,7 +66,7 @@ function Selection({ task, data }: { task: Summary; data: Choices }) {
   const confirm = task.status === "confirm";
   return <section className="stack card"><h2>{task.request.text}</h2><p>{task.selection.reason} · {modes[task.mode]} · {task.status}</p>
     {confirm && <><h3>Confirm starter models and tools</h3>{data.agents.map((a) => <div key={a.id}>{a.name} · {a.provider}/{a.model} · {a.tools.join(", ")}</div>)}</>}
-    {task.status === "choose" && <label>Choose a workflow<select value={value} onChange={(e) => set(e.target.value)}><option value="">Choose…</option>{data.workflows.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}
+    {task.status === "choose" && <WorkflowPicker data={data} value={value} onChange={set} manual/>}
     {(confirm || task.status === "choose") && <button disabled={!confirm && !value} className="primary" onClick={() => command("select", { task: task.id, answer: confirm ? task.confirmation : value })}>{confirm ? "Confirm and start" : "Select workflow"}</button>}
   </section>;
 }

@@ -54,9 +54,14 @@ header { min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--gri
 .card { padding: 16px; border-radius: 10px; border: 1px solid var(--grid); background: var(--surface); }
 .composer { padding: 12px; border-radius: 13px; margin-bottom: 24px; }
 .composer:focus-within { border-color: var(--wire); }
-.composer textarea:first-child, .composer select { border: 0; background: transparent; padding: 4px; }
+.composer textarea:first-child { border: 0; background: transparent; padding: 4px; }
 .composer textarea:first-child { font-size: 14px; resize: none; min-height: 74px; }
-.composer select { max-width: 150px; }
+.content .picker, .library .picker { max-width: min(250px, 100%); padding: 5px 10px; border-radius: 20px; font-size: 12px; gap: 6px; }
+.picker span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.picker[aria-expanded=true], .content .picker:hover { background: var(--grid); color: var(--text); }
+.choices button.caution, .choices button.caution small { color: #ffa35e; }
+.choices button > svg:first-child { color: var(--secondary); }
+.choices button.caution > svg { color: inherit; }
 .composer .row { gap: 5px; color: var(--secondary); }
 .primary { background: var(--blue); color: var(--canvas); justify-content: center; font-weight: 600; }
 .primary:hover:not(:disabled) { background: #8db7fc; color: var(--canvas); }
@@ -105,5 +110,5 @@ header { min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--gri
   .editor.studio { grid-template-columns: 1fr; }
   aside { position: fixed; inset: 0 auto 0 0; z-index: 20; width: min(90vw, 322px); }
   .composer .row.wrap { gap: 10px; }
-  .composer select { max-width: 120px; }
+  .composer .picker { max-width: calc(100% - 48px); }
 }

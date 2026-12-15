@@ -63,7 +63,7 @@ export async function taskCommand(args: string, ui: UI, send: Send) {
       const workflow = await ui.select("Workflow", ["Project default", "auto", ...choices.workflows.map((w) => w.id)]);
       if (!workflow) return;
       if (workflow !== "Project default") request.workflow = workflow;
-      const mode = await ui.select("Recovery", ["ask", "auto", "persistent"]);
+      const mode = await ui.select("Mode", ["ask", "auto", "persistent"]);
       if (!mode) return;
       request.mode = mode as Settings["mode"];
       request.files = (await ui.input("Project files (comma separated, optional)"))?.split(",").map((p) => p.trim()).filter(Boolean);

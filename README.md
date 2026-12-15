@@ -27,7 +27,7 @@ For a persistent local install, run `pi install /absolute/path/to/pi-sinan` afte
 | --- | --- |
 | `/sinan` | Open the current project's dashboard, offering initialization if needed. |
 | `/sinan init` | Initialize here, preserving existing settings and user definitions. |
-| `/sinan new` | Enter a task, workflow, recovery mode and optional project-relative file references. |
+| `/sinan new` | Enter a task, workflow, mode and optional project-relative file references. |
 | `/sinan new <request>` | Use project defaults; ask for a workflow if none is configured. |
 | `/sinan status [task-id]` | List tasks or inspect one. |
 | `/sinan answer [task-id]` | Resolve a pending choice, clarification, recovery request or Decision. |
@@ -48,7 +48,7 @@ In **Workflows**, create a graph, assign an orchestrator and add placements. Ass
 
 A worker selects one outcome. Every normal connection for it fires. Joins wait for all distinct predecessors, not all alternative wires. A Return restarts a previous placement with its prior inputs and feedback. Stale results remain in history but do not satisfy new joins. Each cross-agent job connection gets its own Markdown file per attempt. Same-agent jobs reuse their Pi session. Start, Decisions and endings use built-in records.
 
-**Workflow: Auto** uses the project's selector agent to choose among valid workflows without workspace tools. An unclear match requires a choice. This is independent of **recovery mode**:
+**Workflow: Auto** uses the project's selector agent to choose among valid workflows without workspace tools. An unclear match requires a choice. This is independent of **Mode**:
 
 - **Always Ask** — propose recovery before acting. Normal workflow routes do not require confirmation.
 - **Auto** — try one routine recovery per incident. Ask before changing the authorized route or assignment.
