@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Bot, CheckCheck, Plus, Trash2, Unlink } from "lucide-react";
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodesInitialized, useReactFlow,
@@ -9,6 +9,7 @@ import { grid, snap } from "../src/geometry.js";
 import { general } from "../src/job-types.js";
 import type { Run } from "../src/engine.js";
 import { command } from "./api";
+import { edgeTypes } from "./wire";
 import type { Catalog } from "./library";
 
 const snapGrid: [number, number] = [grid, grid];
@@ -50,6 +51,10 @@ export function Graph({ flow, library, run, selected, select, update, connect }:
 }) {
   // React Flow discards handle bounds when a controlled node loses its measurements.
   const [sizes, setSizes] = useState(new Map<string, Node["measured"]>());
+  const boxes = useMemo(() => flow.nodes.flatMap((n, i) => {
+    const size = sizes.get(n.id);
+    return size?.width && size.height ? [{ ...position(n, i), width: size.width, height: size.height }] : [];
+  }), [flow.nodes, sizes]);
   const outputs = new Map<string, string[]>();
   const nodes: Node[] = flow.nodes.map((n, i) => {
     const a = run?.attempts.findLast((v) => v.node === n.id && !v.stale);
@@ -71,13 +76,12 @@ export function Graph({ flow, library, run, selected, select, update, connect }:
   const edges = flow.edges.map((e) => {
     const stroke = e.return ? "var(--red)" : "var(--muted)";
     const port = outputs.get(e.from)?.indexOf(e.outcome) ?? -1;
-    return { id: e.id, source: e.from, sourceHandle: port >= 0 ? String(port) : undefined, target: e.to, type: "smoothstep",
-      pathOptions: e.return ? { stepPosition: 0.9 } : undefined,
+    return { id: e.id, source: e.from, sourceHandle: port >= 0 ? String(port) : undefined, target: e.to, type: "wire", data: { boxes },
       label: port < 0 ? `${e.return ? "↩ " : ""}${e.outcome}` : e.return ? "↩" : undefined,
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke }, style: { stroke, strokeDasharray: e.return ? "6 4" : undefined },
       labelStyle: { fill: stroke }, labelBgStyle: { fill: "var(--canvas)" } };
   });
-  return <div className="graph"><ReactFlow nodeTypes={nodeTypes} nodes={nodes} edges={edges} fitView minZoom={0.15} maxZoom={1.6}
+  return <div className="graph"><ReactFlow nodeTypes={nodeTypes} edgeTypes={edgeTypes} nodes={nodes} edges={edges} fitView minZoom={0.15} maxZoom={1.6}
     snapToGrid={!!update} snapGrid={snapGrid} nodesDraggable={!!update} nodesConnectable={!!connect} onConnect={connect} onNodeClick={(_, n) => select(n.id)}
     onNodesChange={(changes) => {
       const resized = [...changes].filter((c) => c.type === "dimensions");

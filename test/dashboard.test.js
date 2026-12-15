@@ -132,6 +132,22 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   assert.deepEqual(await review.locator(".output").allTextContents(), ["approved", "changes_requested"]);
   assert.equal(await review.locator(".source").count(), 2);
   assert.equal(await review.evaluate((el) => getComputedStyle(el).borderColor), "rgb(221, 182, 96)");
+  const checkWires = async () => {
+    await page.waitForFunction(() => document.querySelectorAll('.react-flow__edge-path').length === 8);
+    const crossings = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('.react-flow__node')].map((n) => n.getBoundingClientRect());
+      return [...document.querySelectorAll('.react-flow__edge-path')].filter((path) => {
+        const matrix = path.getScreenCTM(), length = path.getTotalLength();
+        for (let i = 0; i < length; i += 3) {
+          const { x, y } = path.getPointAtLength(i).matrixTransform(matrix);
+          if (cards.some((r) => x > r.left + 1 && x < r.right - 1 && y > r.top + 1 && y < r.bottom - 1)) return true;
+        }
+        return false;
+      }).map((p) => p.id);
+    });
+    assert.deepEqual(crossings, []);
+  };
+  await checkWires();
   if (process.env.SINAN_SCREEN) await page.screenshot({ path: `${process.env.SINAN_SCREEN}.editor.png` });
   await review.getByLabel("Output: changes_requested").dragTo(page.locator('.react-flow__node[data-id="done"] .target'));
   await page.waitForFunction(() => document.querySelectorAll('select[aria-label="Outcome"]').length === 3);
@@ -187,13 +203,13 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.getByRole("combobox", { name: /Placement/ }).selectOption("review");
   await page.getByRole("region", { name: "Agent library" }).getByRole("button", { name: /reviewer/ }).click();
   assert.equal(await page.getByRole("combobox", { name: /Assigned agent/ }).inputValue(), "reviewer");
-  await page.getByRole("spinbutton", { name: "x", exact: true }).fill("127");
+  await axis("x").fill("-127");
   await page.getByRole("button", { name: "Validate" }).click();
   await page.getByText("Ready to run").waitFor();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText(/3 jobs · Ready/).waitFor();
   const saved = readLibrary().workflows[0];
-  assert.equal(saved.nodes.find((n) => n.id === "review").x, 126);
+  assert.equal(saved.nodes.find((n) => n.id === "review").x, -126);
   assert.equal(saved.nodes.find((n) => n.id === "plan").x, undefined);
   assert.equal(saved.edges.filter((e) => e.return).length, 2);
   await page.getByRole("button", { name: "Home", exact: true }).click();
@@ -220,6 +236,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.getByText(/supervisor · assistant/).first().waitFor();
   await page.getByRole("button", { name: "Graph", exact: true }).click();
   await review.getByText("✓ approved", { exact: true }).waitFor();
+  await checkWires();
   if (process.env.SINAN_SCREEN) await page.screenshot({ path: `${process.env.SINAN_SCREEN}.live.png` });
   await page.getByRole("button", { name: "accept", exact: true }).click();
   await page.getByText(/Explicit choice.*success/).waitFor();
