@@ -1,10 +1,9 @@
-import { getPackageDir } from "@earendil-works/pi-coding-agent";
 import { spawn } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { findProject, projectPort } from "./project.js";
+import { findProject, projectPort, rememberProject } from "./project.js";
 
 export interface Runner {
   root: string;
@@ -13,9 +12,10 @@ export interface Runner {
   token: string;
 }
 
-export async function connect(cwd: string): Promise<Runner> {
+export async function connect(cwd: string, sdkDir?: string): Promise<Runner> {
   const root = findProject(cwd);
   if (!root) throw new Error("Run /sinan init first.");
+  rememberProject(root);
   const origin = `http://127.0.0.1:${projectPort(root)}`;
   let started = false;
   let failure: Error | undefined;
@@ -37,7 +37,8 @@ export async function connect(cwd: string): Promise<Runner> {
       if (code !== "ENOENT" && !(error instanceof TypeError)) throw error;
     }
     if (!started) {
-      const child = spawn(process.execPath, [fileURLToPath(new URL("./runner.js", import.meta.url)), getPackageDir()], {
+      const packageDir = sdkDir ?? (await import("@earendil-works/pi-coding-agent")).getPackageDir();
+      const child = spawn(process.execPath, [fileURLToPath(new URL("./runner.js", import.meta.url)), packageDir], {
         cwd: root, detached: true, stdio: "ignore",
       });
       child.on("error", (error) => { failure = error; });

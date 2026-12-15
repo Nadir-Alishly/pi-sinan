@@ -31,6 +31,9 @@ test("concurrent clients share one detached runner and recover after a crash", a
   const url = runner.origin + "/status";
   const headers = { Authorization: `Bearer ${runner.token}` };
   assert.equal((await fetch(url)).status, 403);
+  const unknown = await fetch(runner.origin + "/command", { method: "POST", headers,
+    body: JSON.stringify({ action: "switchProject", root: home }) });
+  assert.equal(unknown.status, 400);
   const second = join(home, "second");
   mkdirSync(second);
   other = await connect(initProject(second));

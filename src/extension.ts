@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { getPackageDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { taskCommand } from "./commands.js";
 import { connect } from "./client.js";
 import { installStarter } from "./library.js";
@@ -17,7 +17,7 @@ export default function sinan(pi: ExtensionAPI) {
         if (args.trim()) return;
       }
       if (!args.trim()) {
-        const runner = await connect(ctx.cwd);
+        const runner = await connect(ctx.cwd, getPackageDir());
         const url = `${runner.origin}/#${runner.token}`;
         const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer.exe" : "xdg-open";
         execFile(opener, [url], (error) => {
@@ -26,7 +26,7 @@ export default function sinan(pi: ExtensionAPI) {
         return;
       }
       if (/^(new|status|answer|pause|resume|cancel)(\s|$)/.test(args.trim())) {
-        const runner = await connect(ctx.cwd);
+        const runner = await connect(ctx.cwd, getPackageDir());
         await taskCommand(args, ctx.ui, async (cmd) => {
           const response = await fetch(`${runner.origin}/command`, {
             method: "POST", redirect: "error", body: JSON.stringify(cmd),

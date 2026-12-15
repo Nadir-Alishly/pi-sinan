@@ -3,7 +3,8 @@ import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } fro
 import { createServer, type ServerResponse } from "node:http";
 import { Service } from "./service.js";
 import { join } from "node:path";
-import { findProject, projectPort } from "./project.js";
+import { connect } from "./client.js";
+import { findProject, knownProjects, projectPort } from "./project.js";
 import { loadSdk } from "./session.js";
 
 const root = realpathSync(process.cwd());
@@ -57,7 +58,15 @@ const server = createServer(async (req, res) => {
         service.restore();
         return service;
       });
-      const result = await (await service).command(JSON.parse(body));
+      const cmd = JSON.parse(body);
+      let result;
+      if (cmd?.action === "projects") result = knownProjects();
+      else if (cmd?.action === "switchProject") {
+        if (!knownProjects().includes(cmd.root)) throw new Error("Open this project in Pi first");
+        const target = await connect(cmd.root, process.argv[2]);
+        if (target.root !== cmd.root) throw new Error("Project has moved");
+        result = { url: `${target.origin}/#${target.token}` };
+      } else result = await (await service).command(cmd);
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
     } catch (error) {
       res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(error) }));

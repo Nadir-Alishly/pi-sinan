@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { attachment, findProject, initProject, libraryRoot } from "../dist/project.js";
+import { attachment, findProject, initProject, knownProjects, libraryRoot } from "../dist/project.js";
 
 test("init is repeatable, local to each project and independent of Git", (t) => {
   const home = mkdtempSync(join(tmpdir(), "sinan-home-"));
@@ -27,7 +27,8 @@ test("init is repeatable, local to each project and independent of Git", (t) => 
     initProject(root);
     assert.equal(readFileSync(settings, "utf8"), '{"mode":"auto"}');
   }
-  assert.deepEqual(readdirSync(libraryRoot()).sort(), ["agents", "jobs", "workflows"]);
+  assert.deepEqual(readdirSync(libraryRoot()).sort(), ["agents", "jobs", "projects.jsonl", "workflows"]);
+  assert.deepEqual(knownProjects(), [one, two]);
   writeFileSync(join(two, ".sinan/tasks/local"), "private");
   assert.deepEqual(readdirSync(join(one, ".sinan/tasks")), []);
   assert.equal(readFileSync(join(two, ".sinan/.gitignore"), "utf8"), "# keep\n*\n");
@@ -38,4 +39,6 @@ test("init is repeatable, local to each project and independent of Git", (t) => 
   for (const path of ["missing", "..", "../one/brief.md", "link", join(one, "brief.md")]) {
     assert.throws(() => attachment(two, path));
   }
+  rmSync(one, { recursive: true });
+  assert.deepEqual(knownProjects(), [two]);
 });

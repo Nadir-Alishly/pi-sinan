@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ArrowUp, Bot, CheckSquare, Folder, House, FileText, PanelLeft, Search, Settings2, Workflow } from "lucide-react";
 import { command, events, modes, type Choices, type Summary } from "./api";
 import type { Task } from "../src/tasks.js";
+import { Projects } from "./picker";
 import { UsageChart } from "./usage";
 import { Live } from "./live";
 import { LibraryPage } from "./library";
@@ -109,7 +110,7 @@ function App() {
   const Icon = pages[page];
   const matches = (name: string) => name.toLowerCase().includes(filter.toLowerCase());
   return <div className="shell">
-    {!collapsed && <aside><div className="row brand"><b>s</b><strong>{data?.root.split(/[\\/]/).at(-1) ?? "Sinan"}</strong><button aria-label="Collapse sidebar" className="push" onClick={() => collapse(true)}><PanelLeft/></button></div>
+    {!collapsed && <aside><div className="row brand"><b>s</b>{data ? <Projects root={data.root}/> : <strong>Sinan</strong>}<button aria-label="Collapse sidebar" className="push" onClick={() => collapse(true)}><PanelLeft/></button></div>
       <label className="row search"><Search/><input ref={search} aria-label="Quick actions" placeholder="Quick actions" value={filter} onChange={(e) => setFilter(e.target.value)}/><kbd>⌘K</kbd></label>
       <nav>{Object.entries(pages).map(([name, Symbol]) => <div key={name} className={name === "Settings" ? "bottom" : ""}>
         {matches(name) && <button aria-current={name === page ? "page" : undefined} onClick={() => go(name as Page)}><Symbol/>{name}</button>}

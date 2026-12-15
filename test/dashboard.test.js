@@ -134,5 +134,18 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.reload();
   await page.getByLabel("Describe the task").waitFor();
   assert.equal(await page.evaluate(() => document.querySelector("main").scrollWidth <= innerWidth), true);
+  await page.getByLabel("Expand sidebar").click();
+  await page.getByLabel("Switch project", { exact: true }).first().click();
+  await page.getByRole("option", { name: /second/ }).click();
+  await page.getByText(`in ${second}`, { exact: true }).waitFor();
+  const target = await connect(second);
+  t.after(() => process.kill(target.pid));
+  assert.equal(page.url(), target.origin + "/");
+  await page.getByText("No tasks yet. Start one above.").waitFor();
+  await page.getByLabel("Expand sidebar").click();
+  await page.getByRole("button", { name: "Switch project" }).click();
+  await page.getByRole("option", { name: /harbor-pavilion/ }).click();
+  await page.getByText(`in ${root}`, { exact: true }).waitFor();
+  await page.getByText("Started in Pi", { exact: true }).first().waitFor();
   assert.deepEqual(errors, []);
 });

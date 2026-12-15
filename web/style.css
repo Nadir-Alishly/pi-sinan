@@ -29,7 +29,15 @@ svg.lucide { width: 16px; height: 16px; flex-shrink: 0; stroke-width: 1.7; }
 .shell { display: flex; height: 100dvh; }
 aside { display: flex; flex-direction: column; width: min(322px, 25vw); min-width: 225px; padding: 8px; background: var(--surface); border-right: 1px solid var(--grid); }
 .brand { padding: 4px 0 12px 6px; }
-.brand b { width: 20px; text-align: center; border-radius: 5px; background: var(--blue); color: var(--canvas); }
+.brand .picker { min-width: 0; padding-inline: 2px; color: var(--text); }
+.picker .lucide-chevron-down { width: 12px; height: 12px; color: var(--muted); }
+.choices { position: fixed; width: min(356px, calc(100vw - 20px)); margin: 0; padding: 6px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--wire); border-radius: 14px; background: var(--elevated); color: var(--text); box-shadow: 0 12px 36px #0005; }
+.choices h3 { padding: 5px 9px 7px; color: var(--secondary); }
+.choices button { width: 100%; text-align: left; padding: 7px 9px; color: inherit; border-radius: 9px; }
+.choices button:focus-visible { background: var(--grid); outline-offset: -2px; }
+.choices button span { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.choices small { display: block; color: var(--secondary); margin-top: 2px; }
+.brand b { flex-shrink: 0; width: 20px; text-align: center; border-radius: 5px; background: var(--blue); color: var(--canvas); }
 .brand strong, .task span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .search { border: 1px solid var(--grid); padding: 4px 8px; background: var(--canvas); border-radius: 6px; color: var(--muted); margin-bottom: 14px; }
 .search input { background: transparent; border: none; padding: 0; flex: 1; }

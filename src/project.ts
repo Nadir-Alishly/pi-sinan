@@ -27,6 +27,31 @@ export function findProject(cwd: string) {
   }
 }
 
+function projectIndex() {
+  const file = join(libraryRoot(), "projects.jsonl");
+  const info = lstatSync(file, { throwIfNoEntry: false });
+  if (info && !info.isFile()) throw new Error("Invalid project index");
+  const paths = new Set<string>();
+  if (info) for (const line of readFileSync(file, "utf8").split("\n")) {
+    if (!line) continue;
+    const path = JSON.parse(line);
+    if (typeof path === "string" && isAbsolute(path)) paths.add(path);
+  }
+  return { file, paths };
+}
+
+export function rememberProject(root: string) {
+  const { file, paths } = projectIndex();
+  if (!paths.has(root)) appendFileSync(file, JSON.stringify(root) + "\n", { mode: 0o600 });
+}
+
+export function knownProjects() {
+  return [...projectIndex().paths].filter((root) => {
+    try { return findProject(root) === root; }
+    catch { return false; } // Unmounted, renamed and inaccessible projects are not selectable.
+  });
+}
+
 export function initProject(cwd: string) {
   const root = realpathSync(cwd);
   const state = join(root, ".sinan");
@@ -47,6 +72,7 @@ export function initProject(cwd: string) {
   const info = lstatSync(settings, { throwIfNoEntry: false });
   if (info && !info.isFile()) throw new Error(`Expected a regular file: ${settings}`);
   if (!info) writeFileSync(settings, '{\n  "mode": "ask"\n}\n', { flag: "wx", mode: 0o600 });
+  rememberProject(root);
   return root;
 }
 
