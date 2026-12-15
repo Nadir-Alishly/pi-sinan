@@ -14,16 +14,19 @@ test("selection is independent of recovery mode and freezes only the required in
   const root = join(home, "root");
   mkdirSync(root);
   initProject(root);
-  const resources = { models: [{ provider: "mock", id: "fixture" }], tools: ["read", "edit", "write"], skills: {} };
+  const resources = { models: [{ provider: "mock", id: "fixture", levels: ["off", "low", "high"], defaultEffort: "high" }], tools: ["read", "edit", "write"], skills: {} };
   installStarter(resources.models[0]);
   const lib = readLibrary();
   const [w] = lib.workflows;
+  const builder = lib.agents.find((a) => a.id === "builder");
+  changeDefinition("agents", builder.id, { ...builder, effort: "off" }, revision(builder));
   changeDefinition("workflows", "draft", { ...w, id: "draft", orchestrator: undefined });
   const req = { text: "Build it" };
   let calls = 0;
   const select = async (agent, prompt) => {
     calls++;
     assert.deepEqual(agent.tools, []);
+    assert.equal(agent.effort, "high");
     assert.doesNotMatch(prompt, /draft/);
     return JSON.stringify({ workflow: "starter", reason: "Build request" });
   };
@@ -46,9 +49,13 @@ test("selection is independent of recovery mode and freezes only the required in
   assert.equal(finishSelection(root, uncertain, resources, "draft").status, "choose");
   const [job] = lib.jobs;
   changeDefinition("jobs", job.id, { ...job, skill: "Changed after start" }, revision(job));
+  resources.models[0].defaultEffort = "low";
   const snapshot = readFileSync(join(taskPath(root, task.id), "snapshot.json"), "utf8");
   assert.doesNotMatch(snapshot, /Changed after start|do not snapshot me|draft/);
   const frozen = JSON.parse(snapshot);
   assert.equal(frozen.jobs[0].skill, job.skill);
+  assert.deepEqual(Object.fromEntries(frozen.agents.map((a) => [a.id, a.effort])),
+    { supervisor: "high", planner: "high", builder: "off", reviewer: "high" });
+  assert.equal((await prepare(root, { ...req, workflow: "starter" }, resources, select)).status, "confirm");
   assert.deepEqual(frozen.types, lib.types.filter((t) => t.id !== "general"));
 });

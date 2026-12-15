@@ -1,9 +1,9 @@
-import type { Agent } from "./definitions.js";
+import type { ResolvedAgent } from "./definitions.js";
 import { dispatch, placement, type Attempt, type Run } from "./engine.js";
 
 export interface Work {
   run: Run;
-  agents: Agent[];
+  agents: ResolvedAgent[];
   paused?: boolean;
 }
 
@@ -15,14 +15,14 @@ export function worker(work: Work, attempt: Attempt) {
 }
 
 const readers = new Set(["read", "grep", "ls", "find"]);
-function exclusive(agent: Agent) {
+function exclusive(agent: ResolvedAgent) {
   return agent.tools.some((tool) => !readers.has(tool));
 }
 
 // One runner owns all tasks for a workspace. Derive access from the attempts so a
 // suspended or completed worker cannot leave a second, independent lock behind.
 export function schedule<T extends Work>(tasks: T[]) {
-  const selected: { task: T; attempt: Attempt; agent: Agent }[] = [];
+  const selected: { task: T; attempt: Attempt; agent: ResolvedAgent }[] = [];
   let reading = false;
   for (const task of tasks) {
     for (const a of task.run.attempts) {

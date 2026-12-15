@@ -77,7 +77,7 @@ export function changeDefinition(kind: keyof Library, key: string, value: unknow
   } finally { release(); }
 }
 
-export function installStarter(model: Resources["models"][number]) {
+export function installStarter(model: Pick<Resources["models"][number], "provider" | "id">) {
   const marker = join(libraryRoot(), ".starter-installed");
   if (existsSync(marker)) return;
   const lib = readLibrary();
@@ -98,7 +98,7 @@ export function installStarter(model: Resources["models"][number]) {
   }
   for (const key of ["supervisor", "planner", "builder", "reviewer"]) {
     if (!lib.agents.some((a) => a.id === key)) changeDefinition("agents", key, {
-      id: key, name: key, provider: model.provider, model: model.id, effort: "off", skills: [],
+      id: key, name: key, provider: model.provider, model: model.id, effort: "default", skills: [],
       tools: key === "builder" ? ["read", "edit", "write"] : ["read"],
     });
   }

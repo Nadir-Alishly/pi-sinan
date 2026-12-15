@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { agent, assigned, job, validate, workflow, type Library, type Resources } from "./definitions.js";
+import { agent, assigned, job, modelFor, modelIssue, validate, workflow, type Library, type Resources } from "./definitions.js";
 import { newPosition } from "./geometry.js";
 
 const request = z.object({
@@ -18,14 +18,14 @@ function skill(name: string) {
 }
 
 export async function generate(input: unknown, lib: Library, resources: Resources,
-  ask: (provider: string, model: string, instructions: string[], prompt: string) => Promise<string>): Promise<Drafts> {
+  ask: (selected: Resources["models"][number], instructions: string[], prompt: string) => Promise<string>): Promise<Drafts> {
   const { kind, prompt, provider, model } = request.parse(input);
-  const available = (p: string, m: string) => resources.models.some((v) => v.provider === p && v.id === m);
-  if (!available(provider, model)) throw new Error("Choose an available Pi model");
+  const selected = modelFor({ provider, model }, resources);
+  if (!selected) throw new Error(`Unavailable model ${provider}/${model}. Choose an available Pi model.`);
   const graph = kind === "workflows";
   const instructions = graph ? [skill("agent"), skill("job"), skill("workflow")] : [skill(kind.slice(0, -1))];
-  const raw = await ask(provider, model, instructions, JSON.stringify({
-    request: prompt, kind, model: { provider, model }, reservedIds: lib[kind].map((v) => v.id),
+  const raw = await ask(selected, instructions, JSON.stringify({
+    request: prompt, kind, model: { provider, model, levels: selected.levels }, reservedIds: lib[kind].map((v) => v.id),
     types: kind === "agents" ? undefined : lib.types,
     tools: kind === "jobs" ? undefined : resources.tools,
     skills: kind === "jobs" ? undefined : Object.keys(resources.skills),
@@ -53,8 +53,10 @@ export async function generate(input: unknown, lib: Library, resources: Resource
     }
   }
   for (const a of drafts.agents) {
-    if (!available(a.provider, a.model) || a.tools.some((t) => !resources.tools.includes(t)) ||
-      a.skills.some((s) => !Object.hasOwn(resources.skills, s))) throw new Error(`Unavailable model, skill or tool for ${a.id}`);
+    const issue = modelIssue(a, resources);
+    if (issue) throw new Error(issue);
+    if (a.tools.some((t) => !resources.tools.includes(t)) ||
+      a.skills.some((s) => !Object.hasOwn(resources.skills, s))) throw new Error(`Unavailable skill or tool for ${a.id}`);
   }
   for (const j of drafts.jobs) if (!lib.types.some((t) => t.id === j.type)) throw new Error(`Unknown job type: ${j.type}`);
   if (w) {

@@ -5,7 +5,7 @@ import { generate } from "../dist/generate.js";
 const model = { provider: "test", model: "local" };
 const agent = { ...model, id: "writer", name: "Writer", effort: "off", tools: ["write"], skills: [] };
 const job = { id: "draft", name: "Draft", type: "general", skill: "Write a draft", outcomes: ["ready"] };
-const resources = { models: [{ provider: model.provider, id: model.model }], tools: ["write"], skills: { format: "private skill text" } };
+const resources = { models: [{ provider: model.provider, id: model.model, levels: ["off", "high"], defaultEffort: "high" }], tools: ["write"], skills: { format: "private skill text" } };
 const lib = { agents: [{ ...agent, id: "supervisor", tools: [] }], jobs: [{ ...job, id: "old", skill: "private skill text" }], types: [{ id: "general" }], workflows: [] };
 const workflow = { id: "article", name: "Article", orchestrator: "supervisor", nodes: [
   { id: "start", kind: "start" }, { id: "draft", kind: "job", agent: "writer", job: "draft" }, { id: "done", kind: "end" },
@@ -15,9 +15,9 @@ const result = { workflow, agents: [agent], jobs: [job] };
 
 test("generation sends relevant skill instructions and metadata and returns unsaved dependencies", async () => {
   const before = structuredClone(lib);
-  const drafts = await generate(request, lib, resources, async (provider, id, instructions, prompt) => {
-    assert.equal(provider, model.provider);
-    assert.equal(id, model.model);
+  const drafts = await generate(request, lib, resources, async (selected, instructions, prompt) => {
+    assert.deepEqual(selected, resources.models[0]);
+    assert.deepEqual(JSON.parse(prompt).model.levels, selected.levels);
     assert.equal(instructions.length, 3);
     assert.match(instructions.at(-1), /orchestrator/);
     assert.doesNotMatch(prompt, /private skill text/);
@@ -27,6 +27,8 @@ test("generation sends relevant skill instructions and metadata and returns unsa
   assert.deepEqual(lib, before);
   assert.equal(drafts.workflow.nodes[1].x, 288);
   assert.equal(drafts.agents[0].id, "writer");
+  const implicit = await generate({ ...request, kind: "agents" }, lib, resources, async () => JSON.stringify({ ...agent, effort: undefined }));
+  assert.equal(implicit.agents[0].effort, "default");
   assert.equal(drafts.jobs[0].skill, job.skill);
   for (const [kind, value] of [["agents", agent], ["jobs", job]]) {
     const single = await generate({ ...request, kind }, lib, resources, async () => JSON.stringify(value));
@@ -41,7 +43,7 @@ test("generation rejects unavailable models before inference and invalid, unsafe
     assert.equal(called, false);
   }
   for (const value of [null, { ...result, agents: [] }, { ...result, jobs: [] }, { ...result, agents: [agent, agent] },
-    { ...result, agents: [{ ...agent, tools: ["bash"] }] }, { ...result, agents: [{ ...agent, skills: ["unknown"] }] },
+    { ...result, agents: [{ ...agent, effort: "max" }] }, { ...result, agents: [{ ...agent, tools: ["bash"] }] }, { ...result, agents: [{ ...agent, skills: ["unknown"] }] },
     { ...result, jobs: [{ ...job, skill: " " }] }, { ...result, jobs: [{ ...job, type: "missing" }] },
     { ...result, jobs: [{ ...job, id: "old" }] }, { ...result, workflow: { ...workflow, edges: [] } }]) {
     await assert.rejects(generate(request, lib, resources, async () => JSON.stringify(value)));

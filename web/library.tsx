@@ -43,7 +43,7 @@ function remainingDrafts(drafts: Item[], saved: Item) {
 
 function blank(section: Section): Item {
   const fields = { name: "", id: "", description: "" };
-  if (section === "Agents") return { ...fields, provider: "", model: "", effort: "off", tools: [], skills: [] };
+  if (section === "Agents") return { ...fields, provider: "", model: "", effort: "default", tools: [], skills: [] };
   if (section === "Types") return { ...fields, color: palette.Cobalt };
   if (section === "Jobs") return { ...fields, type: general.id, outcomes: ["done"], skill: "" };
   return { ...fields, category: "", nodes: [{ id: "start", kind: "start" }], edges: [] };
@@ -56,7 +56,7 @@ function AgentFields({ data, item, set }: { data: Catalog; item: Agent; set: (va
       const model = models[Number(e.target.value)]; set({ ...item, provider: model.provider, model: model.id });
     }}><option value={-1} disabled>{item.model || "Select a Pi model"}</option>{models.map((m, index) => <option value={index} key={`${m.provider}/${m.id}`}>{m.provider}/{m.id}</option>)}</select></label>
     {!models.length && <p>Configure a provider in Pi to choose a model.</p>}
-    <label>Effort<select value={item.effort} onChange={(e) => set({ ...item, effort: e.target.value as Agent["effort"] })}>{["off", "minimal", "low", "medium", "high", "xhigh", "max"].map((v) => <option key={v}>{v}</option>)}</select></label>
+    <label>Effort<select value={item.effort} onChange={(e) => set({ ...item, effort: e.target.value as Agent["effort"] })}><option value="default">Pi default</option>{["off", "minimal", "low", "medium", "high", "xhigh", "max"].map((v) => <option key={v}>{v}</option>)}</select></label>
     {(["tools", "skills"] as const).map((key) => <fieldset key={key}><legend>Allowed {key}</legend><div className="row wrap">
       {[...new Set([...item[key], ...data.resources[key]])].map((v) => <label className="row" key={v}><input type="checkbox" checked={item[key].includes(v)} onChange={(e) => set({ ...item, [key]: e.target.checked ? [...item[key], v] : item[key].filter((s) => s !== v) })}/>{v}</label>)}
       {!data.resources[key].length && <small>No {key} available.</small>}

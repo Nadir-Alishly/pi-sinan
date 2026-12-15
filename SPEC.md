@@ -110,7 +110,7 @@ Visual references supplied locally: `~/Downloads/Sinan-pi app screens.html` (Hom
 | Workflows | Search and filter the global library by actual categories. Create and edit workflows. Distinguish drafts from runnable definitions. |
 | Workflow editor | Visual graph with Start, jobs, Decisions, endings, labeled outcomes and explicit Returns. Assign agents per placement, select the orchestrator, validate and save. No separate Condition language or agent instruction fields. |
 | Jobs | Create and edit jobs, write or import the single skill file and define named outcomes. |
-| Agents | Create and edit agents using Pi's available models, effort levels, skills and tools. Allow optional human-readable descriptions. |
+| Agents | Create and edit agents using available Pi models with provider names, supported thinking levels, skills and tools. Default to Pi’s per-model or global thinking preference adjusted to the model, allow explicit overrides and freeze the resolved level per task. Allow optional human-readable descriptions. |
 | Settings | Manage project defaults, selector agent and unattended permissions. |
 
 On Workflows, Jobs and Agents, offer prompt-based draft generation using a Pi model selected in the dialog. Ship a Pi skill for each definition kind. Generation runs only after explicit submission, without workspace tools, and does not save or run its output. Validate model output and reject conflicts. Reuse library entries; when necessary, propose missing workflow agents and jobs as separate editable drafts. Require explicit review and save for each definition before saving the workflow.

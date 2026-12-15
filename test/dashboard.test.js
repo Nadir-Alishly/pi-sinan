@@ -110,7 +110,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   mkdirSync(second);
   initProject(second);
   const { readLibrary } = await import("../dist/library.js");
-  assert.ok(readLibrary().agents.some((a) => a.id === "scout"));
+  assert.equal(readLibrary().agents.find((a) => a.id === "scout").effort, "default");
   await page.getByRole("button", { name: "Workflows", exact: true }).click();
   await page.getByRole("button", { name: "New workflow" }).first().click();
   const axis = (name) => page.getByRole("spinbutton", { name, exact: true });
@@ -277,6 +277,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   const menu = page.getByRole("listbox", { name: /Mode:/ });
   assert.equal(await menu.getByRole("option", { selected: true }).count(), 1);
   await menu.getByText("Try one routine fix, then ask if still blocked.").waitFor();
+  await menu.locator('[aria-selected="true"]:focus').waitFor();
   if (process.env.SINAN_SCREEN) await page.screenshot({ path: `${process.env.SINAN_SCREEN}.mode.png` });
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
@@ -358,7 +359,7 @@ async function checkGeneration(page, replies, readLibrary) {
   assert.equal(replies.length, 0);
   replies.push({ ...agent, tools: ["invalid"] }, agent);
   await button("Generate").click();
-  await page.getByRole("alert").filter({ hasText: /Unavailable model, skill or tool/ }).waitFor();
+  await page.getByRole("alert").filter({ hasText: /Unavailable skill or tool/ }).waitFor();
   await button("Generate").click();
   await page.getByRole("heading", { name: "Review agent" }).waitFor();
   assert.ok(await page.getByLabel("read", { exact: true }).isChecked());

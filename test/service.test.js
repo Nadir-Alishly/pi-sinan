@@ -5,7 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import * as pi from "@earendil-works/pi-coding-agent";
+import { getPackageDir } from "@earendil-works/pi-coding-agent";
+import { loadSdk, openSession } from "../dist/session.js";
 import { initProject } from "../dist/project.js";
 import { installStarter } from "../dist/library.js";
 import { Service } from "../dist/service.js";
@@ -13,6 +14,8 @@ import { taskCommand } from "../dist/commands.js";
 import { saveRun } from "../dist/engine.js";
 import { saveSettings } from "../dist/tasks.js";
 import { taskPath } from "../dist/tasks.js";
+
+const pi = await loadSdk(getPackageDir());
 
 async function fixture(t, replies, mode = "ask", viaPi = false) {
   const home = mkdtempSync(join(tmpdir(), "sinan-run-"));
@@ -61,6 +64,32 @@ async function fixture(t, replies, mode = "ask", viaPi = false) {
 const planned = { outcome: "planned", summary: "Plan", handoffs: { "plan-build": "Plan details" } };
 const ready = { outcome: "ready", summary: "Build", handoffs: { "build-review": "Build evidence" } };
 const approved = { outcome: "approved", summary: "Approved" };
+
+test("model levels follow Pi per-model settings, global settings and supported limits", async (t) => {
+  const { service } = await fixture(t, ["Ready", planned, ready, approved]);
+  const dir = pi.getAgentDir();
+  mkdirSync(dir, { recursive: true });
+  const settings = join(dir, "settings.json");
+  const model = service.runtime.getModel("fixture", "script");
+  service.runtime.registerProvider("thinking", {
+    baseUrl: "http://127.0.0.1:1", api: "openai-completions", apiKey: "fixture",
+    models: [{ ...model, reasoning: true, thinkingLevelMap: { off: null, minimal: null, xhigh: "xhigh" } }],
+  });
+  const selected = async () => (await service.resources()).models.find((m) => m.provider === "thinking");
+  assert.equal((await selected()).defaultEffort, "medium");
+  writeFileSync(settings, JSON.stringify({ defaultThinkingLevel: "max" }));
+  assert.equal((await selected()).defaultEffort, "xhigh");
+  writeFileSync(settings, JSON.stringify({ defaultThinkingLevel: "high", modelThinkingLevels: { "thinking/script": "off" } }));
+  const entry = await selected();
+  assert.deepEqual(entry.levels, ["low", "medium", "high", "xhigh"]);
+  assert.equal(entry.defaultEffort, "low");
+  const plain = (await service.resources()).models.find((m) => m.provider === "fixture");
+  assert.deepEqual(plain.levels, ["off"]);
+  assert.equal(plain.defaultEffort, "off");
+  const session = await openSession(pi, service.runtime, { root: service.root, role: "generator", agent: "generator",
+    provider: entry.provider, model: entry.id, effort: entry.defaultEffort, tools: [], skills: [] });
+  try { assert.equal(session.thinkingLevel, "low"); } finally { session.dispose(); }
+});
 
 test("starter API supervises, corrects a report, returns and resumes the same builder", async (t) => {
   const fix = { outcome: "changes_requested", summary: "Fix", handoffs: { "review-build": "Recheck" } };

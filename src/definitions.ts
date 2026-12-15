@@ -5,9 +5,10 @@ export const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const label = z.string().trim().min(1);
 const unique = z.array(label).refine((a) => new Set(a).size === a.length, "Duplicate name");
 const base = z.object({ id, name: label, description: z.string().default("") });
-export const efforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const efforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = typeof efforts[number];
 export const agent = base.extend({
-  provider: label, model: label, effort: z.enum(efforts), skills: unique, tools: unique,
+  provider: label, model: label, effort: z.enum(["default", ...efforts]).default("default"), skills: unique, tools: unique,
 });
 const jobType = base.extend({ description: label, color: z.enum(palette) });
 export const job = base.extend({ type: id.default(general.id), outcomes: unique.refine((a) => a.length > 0, "Add an outcome") });
@@ -30,6 +31,7 @@ export const workflow = base.extend({
 export const schemas = { agents: agent, types: jobType, jobs: job, workflows: workflow };
 export type JobType = z.infer<typeof jobType>;
 export type Agent = z.infer<typeof agent>;
+export type ResolvedAgent = Agent & { effort: Effort };
 export type Job = z.infer<typeof job> & { skill: string };
 export type Workflow = z.infer<typeof workflow>;
 export type Placement = Workflow["nodes"][number];
@@ -41,9 +43,21 @@ export interface Library {
   workflows: Workflow[];
 }
 export interface Resources {
-  models: { provider: string; id: string }[];
+  models: { provider: string; id: string; levels: Effort[]; defaultEffort: Effort }[];
   tools: string[];
   skills: Record<string, string>;
+}
+
+export function modelFor(a: Pick<Agent, "provider" | "model">, resources: Resources) {
+  return resources.models.find((m) => m.provider === a.provider && m.id === a.model);
+}
+
+export function modelIssue(a: Agent, resources: Resources) {
+  const model = modelFor(a, resources);
+  if (!model) return `${a.id}: unavailable model ${a.provider}/${a.model}. Check the provider in Pi or change the model in Agents.`;
+  if (a.effort !== "default" && !model.levels.includes(a.effort)) {
+    return `${a.id}: ${a.provider}/${a.model} does not support thinking level ${a.effort}. Choose Pi default or a supported level in Agents.`;
+  }
 }
 
 export function assigned(w: Workflow) {
@@ -71,7 +85,8 @@ export function validate(w: Workflow, lib: Library, available: Resources) {
   for (const key of assigned(w).agents) {
     const a = lib.agents.find((item) => item.id === key);
     if (!a) { errors.add(`Missing agent: ${key}`); continue; }
-    if (!available.models.some((m) => m.provider === a.provider && m.id === a.model)) errors.add(`${key}: unavailable model`);
+    const issue = modelIssue(a, available);
+    if (issue) errors.add(issue);
     for (const tool of a.tools) if (!available.tools.includes(tool)) errors.add(`${key}: unavailable tool ${tool}`);
     for (const skill of a.skills) if (!Object.hasOwn(available.skills, skill) || !available.skills[skill].trim()) errors.add(`${key}: missing skill ${skill}`);
   }

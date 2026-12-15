@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { assigned, id, validate, type Agent, type Resources, type Workflow } from "./definitions.js";
+import { assigned, id, modelFor, modelIssue, validate, type Agent, type ResolvedAgent, type Resources, type Workflow } from "./definitions.js";
 import { atomicWrite, readLibrary, revision } from "./library.js";
 import { attachment } from "./project.js";
 
@@ -18,7 +18,7 @@ export const requestSchema = z.object({
 export type Request = z.infer<typeof requestSchema>;
 export type Settings = z.infer<typeof settingsSchema>;
 export type Selection = { workflow?: string; reason: string };
-export type Select = (agent: Agent, prompt: string, dir: string) => Promise<string>;
+export type Select = (agent: ResolvedAgent, prompt: string, dir: string) => Promise<string>;
 
 export function settings(root: string) {
   return settingsSchema.parse(JSON.parse(readFileSync(join(root, ".sinan/settings.json"), "utf8")));
@@ -32,9 +32,13 @@ export function taskPath(root: string, task: string) {
   return join(root, ".sinan", "tasks", z.uuid().parse(task));
 }
 
+function resolveAgent(a: Agent, resources: Resources): ResolvedAgent {
+  return { ...a, effort: a.effort === "default" ? modelFor(a, resources)!.defaultEffort : a.effort };
+}
+
 function snapshot(w: Workflow, library: ReturnType<typeof readLibrary>, resources: Resources) {
   const refs = assigned(w);
-  const agents = library.agents.filter((a) => refs.agents.has(a.id));
+  const agents = library.agents.filter((a) => refs.agents.has(a.id)).map((a) => resolveAgent(a, resources));
   const jobs = library.jobs.filter((j) => refs.jobs.has(j.id));
   const skills = Object.fromEntries(agents.flatMap((a) => a.skills.map((s) => [s, resources.skills[s]])));
   const types = library.types.filter((t) => jobs.some((j) => j.type === t.id));
@@ -78,10 +82,12 @@ export async function prepare(root: string, input: unknown, resources: Resources
     const eligible = lib.workflows.filter((w) => !validate(w, lib, resources).length)
       .map(({ id, name, description }) => ({ id, name, description }));
     task.selection = { reason: "No clear match. Choose a workflow." };
-    if (selector && eligible.length) {
+    const issue = selector && modelIssue(selector, resources);
+    if (issue) task.selection.reason = issue;
+    else if (selector && eligible.length) {
       const prompt = `Select one clear match or omit workflow if uncertain. Return JSON {"workflow":"id","reason":"why"}.\n${JSON.stringify({ request: request.text, eligible })}`;
       try {
-        const value = JSON.parse(await select({ ...selector, tools: [], skills: [] }, prompt, dir));
+        const value = JSON.parse(await select({ ...resolveAgent(selector, resources), tools: [], skills: [] }, prompt, dir));
         const result = z.object({ workflow: id.optional(), reason: z.string().trim().min(1) }).parse(value);
         if (!result.workflow || eligible.some((w) => w.id === result.workflow)) task.selection = result;
       } catch {

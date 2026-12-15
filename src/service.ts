@@ -2,7 +2,7 @@ import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { validate, workflow, type Agent, type Resources } from "./definitions.js";
+import { validate, workflow, type ResolvedAgent, type Resources } from "./definitions.js";
 import { automatic, proposal, resolveQuestion, unattended, workspaceStamp, type Question } from "./recovery.js";
 import { generate } from "./generate.js";
 import { projectUsage, taskUsage } from "./usage.js";
@@ -47,13 +47,18 @@ export class Service {
   }
 
   async resources(): Promise<Resources> {
-    const models = (await this.runtime.getAvailable()).map(({ provider, id }) => ({ provider, id }));
+    const prefs = this.pi.SettingsManager.create(this.root, this.pi.getAgentDir(), { projectTrusted: false });
+    const models = (await this.runtime.getAvailable()).map((model) => {
+      const { provider, id } = model;
+      const level = prefs.getModelThinkingLevel(provider, id) ?? prefs.getDefaultThinkingLevel() ?? "medium";
+      return { provider, id, levels: this.pi.getSupportedThinkingLevels(model), defaultEffort: this.pi.clampThinkingLevel(model, level) };
+    });
     const { skills } = this.pi.loadSkills({ cwd: this.root, agentDir: this.pi.getAgentDir(), skillPaths: [], includeDefaults: true });
     return { models, tools: ["read", "ls", "grep", "find", "bash", "edit", "write"],
       skills: Object.fromEntries(skills.map((s) => [s.name, readFileSync(s.filePath, "utf8")])) };
   }
 
-  async turn(dir: string, role: Exclude<SessionConfig["role"], "generator">, agent: Agent, prompt: string, skills: Record<string, string>, attempt?: number) {
+  async turn(dir: string, role: Exclude<SessionConfig["role"], "generator">, agent: ResolvedAgent, prompt: string, skills: Record<string, string>, attempt?: number) {
     const session = await openSession(this.pi, this.runtime, {
       ...agent, role, root: this.root, taskDir: dir, agent: agent.id,
       skills: agent.skills.map((s) => skills[s]),
@@ -184,7 +189,7 @@ export class Service {
     refresh(work.run);
   }
 
-  async execute(work: Execution, attempt: Attempt, agent: Agent) {
+  async execute(work: Execution, attempt: Attempt, agent: ResolvedAgent) {
     const { dir, run, snapshot } = work;
     try {
       const node = placement(run, attempt);
@@ -268,9 +273,10 @@ export class Service {
       return { ...task, status: run?.paused && !ended(run) ? (run.attempts.some((a) => a.state === "active") ? "pausing" : "paused") : run?.status ?? task.status };
     });
     if (cmd.action === "generate") {
-      return generate(cmd, readLibrary(), await this.resources(), async (provider, model, skills, prompt) => {
+      return generate(cmd, readLibrary(), await this.resources(), async (selected, skills, prompt) => {
         const session = await openSession(this.pi, this.runtime, {
-          root: this.root, role: "generator", agent: "generator", provider, model, effort: "off", tools: [], skills,
+          root: this.root, role: "generator", agent: "generator", provider: selected.provider, model: selected.id,
+          effort: selected.defaultEffort, tools: [], skills,
         });
         try { return await runTurn(session, prompt, () => {}); }
         finally { session.dispose(); }

@@ -7,7 +7,7 @@ import { validate } from "../dist/definitions.js";
 import { changeDefinition, installStarter, readLibrary, revision } from "../dist/library.js";
 import { initProject } from "../dist/project.js";
 
-const resources = { models: [{ provider: "fixture", id: "test" }], tools: ["read", "write", "edit"], skills: {} };
+const resources = { models: [{ provider: "fixture", id: "test", levels: ["off"], defaultEffort: "off" }], tools: ["read", "write", "edit"], skills: {} };
 
 test("global library protects user edits, references and draft workflows", (t) => {
   const home = mkdtempSync(join(tmpdir(), "sinan-library-"));
@@ -19,6 +19,7 @@ test("global library protects user edits, references and draft workflows", (t) =
   const lib = readLibrary();
   const [w] = lib.workflows;
   assert.deepEqual(validate(w, lib, resources), []);
+  assert.ok(lib.agents.every((a) => a.effort === "default"));
   const [job] = lib.jobs;
   assert.throws(() => changeDefinition("jobs", job.id, null, revision(job)), /referenced/);
   changeDefinition("jobs", job.id, { ...job, skill: "My new skill" }, revision(job));
@@ -64,7 +65,7 @@ test("alternative wires are valid but mutually exclusive required branches are n
   const w = { orchestrator: "x", nodes: [{ id: "start", kind: "start" }, ...nodes, { id: "end", kind: "success" }],
     edges: [["start", "start", "a"], ["a", "yes", "b"], ["a", "no", "c"], ["b", "ok", "join"], ["c", "ok", "join"], ["join", "ok", "end"]]
       .map(([from, outcome, to], i) => ({ id: String(i), from, outcome, to })) };
-  const lib = { agents: [{ id: "x", provider: "fixture", model: "test", tools: [], skills: [] }], jobs: [] };
+  const lib = { agents: [{ id: "x", provider: "fixture", model: "test", effort: "off", tools: [], skills: [] }], jobs: [] };
   assert.match(validate(w, lib, resources).join(), /mutually exclusive/);
   w.edges.push({ id: "6", from: "a", outcome: "yes", to: "c" }, { id: "7", from: "a", outcome: "no", to: "b" });
   assert.deepEqual(validate(w, lib, resources), []);

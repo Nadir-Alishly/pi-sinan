@@ -1,13 +1,20 @@
 import type { AgentSession, AgentSessionEvent, CreateAgentSessionOptions, ModelRuntime, ResourceLoader } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, readFileSync } from "node:fs";
+import { findPackageJSON } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // A detached Node process does not inherit Pi's peer dependency loader.
-export async function loadSdk(packageDir: string): Promise<typeof import("@earendil-works/pi-coding-agent")> {
-  const manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
+export async function loadSdk(packageDir: string) {
+  const file = join(packageDir, "package.json");
+  const manifest = JSON.parse(readFileSync(file, "utf8"));
   if (manifest.name !== "@earendil-works/pi-coding-agent") throw new Error("Invalid Pi installation");
-  return import(pathToFileURL(join(packageDir, manifest.exports["."].import)).href);
+  const pi: typeof import("@earendil-works/pi-coding-agent") = await import(new URL(manifest.exports["."].import, pathToFileURL(file)).href);
+  const ai = findPackageJSON("@earendil-works/pi-ai", file);
+  if (!ai) throw new Error("Pi installation is missing pi-ai");
+  const models = JSON.parse(readFileSync(ai, "utf8")).exports["./models"].import;
+  const { getSupportedThinkingLevels, clampThinkingLevel }: typeof import("@earendil-works/pi-ai/models") = await import(new URL(models, pathToFileURL(ai)).href);
+  return { ...pi, getSupportedThinkingLevels, clampThinkingLevel };
 }
 
 export async function runnerModels(pi: Awaited<ReturnType<typeof loadSdk>>, root: string) {
