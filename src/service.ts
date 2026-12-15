@@ -332,8 +332,9 @@ export class Service {
     const dir = taskPath(this.root, task);
     const { run, snapshot } = this.active.get(task) ?? {};
     const jobs = snapshot?.jobs.map(({ id, name, type, outcomes }) => ({ id, name, type, outcomes }));
+    const agents = snapshot?.agents.map(({ id, name, provider, model, tools }) => ({ id, name, provider, model, tools }));
     const rows = activity(dir);
-    return { task: JSON.parse(readFileSync(join(dir, "task.json"), "utf8")), run: run && inspectedRun(run, rows), jobs, types: snapshot?.types,
+    return { task: JSON.parse(readFileSync(join(dir, "task.json"), "utf8")), run: run && inspectedRun(run, rows), jobs, agents, types: snapshot?.types,
       usage: taskUsage(dir), activity: rows, documents: run ? documents(dir, run) : {} };
   }
 }

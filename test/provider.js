@@ -8,8 +8,13 @@ export async function scriptedProvider(t, agentDir) {
   const provider = createServer((req, res) => {
     req.resume();
     const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", model: "local", choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
-    res.writeHead(200, { "Content-Type": "text/event-stream" });
     const reply = replies.shift();
+    if (reply?.providerError) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: reply.providerError } }));
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
     if (reply?.hold) return;
     if (reply?.writeFixture) {
       const call = { index: 0, id: "fixture_write", type: "function", function: { name: "write", arguments: JSON.stringify({ path: "partial.txt", content: "started once" }) } };

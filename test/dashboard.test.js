@@ -397,6 +397,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   assert.equal(await page.locator(".bucket").count(), 12);
   await page.getByText("supervisor (supervisor)", { exact: false }).first().waitFor();
   await checkGeneration(page, replies, readLibrary);
+  await checkRecovery(page, replies, send);
   await page.setViewportSize({ width: 375, height: 740 });
   await page.reload();
   await page.getByLabel("Describe the task").waitFor();
@@ -416,6 +417,70 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.getByText("Started in Pi", { exact: true }).first().waitFor();
   assert.deepEqual(errors, []);
 });
+
+async function checkRecovery(page, replies, send) {
+  const error = { providerError: "The ChatGPT user has reached their Subscription Sharing usage limit." };
+  const ask = { action: "ask", reason: "No applicable automatic resolution. User input required." };
+  replies.push("Ready", { outcome: "planned", summary: "The plan is complete", handoffs: { "plan-build": "Instructions" } }, error, ask);
+  const { id: task } = await send({ action: "create", request: { text: "Check recovery", workflow: "starter" } });
+  const inspect = () => send({ action: "inspect", task });
+  async function pauseAtError() {
+    for (let i = 0; i < 100; i++) {
+      if ((await inspect()).run?.attempts.at(-1).question?.suggestion) break;
+      await page.waitForTimeout(40);
+    }
+    assert.equal(replies.length, 0);
+    await send({ action: "pause", task });
+  }
+  await pauseAtError();
+  await page.getByText("Check recovery", { exact: true }).first().click();
+  const box = page.getByRole("region", { name: "Recovery for Build" });
+  await box.getByText(/ChatGPT.*usage limit.*reset/).waitFor();
+  await box.getByText(/select Resume/i).waitFor();
+  assert.equal(await box.getByText("The plan is complete").isVisible(), false);
+  assert.equal(await box.getByText(/No applicable automatic resolution/).count(), 0);
+  assert.equal(await box.getByPlaceholder("Agent ID").count(), 0);
+  await box.getByText("Previous job: Plan").click();
+  await box.getByText("The plan is complete").waitFor();
+  await box.getByText("Previous job: Plan").click();
+  if (process.env.SINAN_SCREEN) await page.screenshot({ path: `${process.env.SINAN_SCREEN}.recovery.png` });
+  await box.getByRole("button", { name: "Queue retry with builder" }).click();
+  await page.getByText(/Retry queued/).waitFor();
+  const queued = await inspect();
+  assert.ok(queued.run.paused);
+  assert.equal(queued.run.attempts.at(-1).state, "queued");
+  assert.equal(queued.run.attempts.at(-1).history.at(-1).action, "retry");
+  replies.push(error, ask);
+  await send({ action: "resume", task });
+  await pauseAtError();
+  await box.getByText(/select Resume/i).waitFor();
+  await box.getByRole("radio", { name: "Choose another agent" }).check();
+  const agent = box.getByLabel("Replacement agent");
+  assert.equal(await agent.locator('option[value="builder"],option[value="scout"]').count(), 0);
+  await agent.selectOption("reviewer");
+  await box.getByText(/doesn’t have.*write/).waitFor();
+  await page.setViewportSize({ width: 375, height: 740 });
+  assert.ok(await page.evaluate(() => document.querySelector("main").scrollWidth <= innerWidth));
+  if (process.env.SINAN_SCREEN) await page.screenshot({ path: `${process.env.SINAN_SCREEN}.replacement.png` });
+  await page.setViewportSize({ width: 1320, height: 850 });
+  await box.getByRole("button", { name: "Queue retry with reviewer" }).click();
+  await page.getByText(/Retry queued/).waitFor();
+  assert.equal((await inspect()).run.flow.nodes.find((n) => n.id === "build").agent, "reviewer");
+  replies.push(error, ask);
+  await send({ action: "resume", task });
+  await pauseAtError();
+  await box.getByLabel(/Instructions for the retry/).fill("Check existing work");
+  await box.getByRole("radio", { name: "Skip this job" }).check();
+  const skip = box.getByRole("button", { name: "Skip job and use this outcome" });
+  assert.ok(await skip.isDisabled());
+  await box.getByLabel("Next step").selectOption({ label: "ready → Review" });
+  assert.ok(await skip.isDisabled());
+  await box.getByLabel(/Reason for skipping/).fill("Verified the existing output");
+  await skip.click();
+  await box.waitFor({ state: "hidden" });
+  assert.ok((await inspect()).run.attempts.find((a) => a.node === "build").skipped);
+  await send({ action: "cancel", task });
+}
 
 async function checkGeneration(page, replies, readLibrary) {
   const button = (name) => page.getByRole("button", { name, exact: true });

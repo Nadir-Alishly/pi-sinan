@@ -115,6 +115,18 @@ dialog.generate { width: min(480px, calc(100vw - 32px)); max-height: 90dvh; padd
 .live summary { color: var(--secondary); cursor: pointer; }
 .live pre { white-space: pre-wrap; max-height: 300px; overflow: auto; padding: 10px; background: var(--canvas); }
 .questionBox { border-left: 3px solid var(--gold); }
+.recovery, .recovery form { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.recovery .lucide-triangle-alert, .recovery .caution { color: var(--gold); }
+.recovery strong { font-size: 15px; }
+.recovery fieldset { margin: 0; padding: 0; border: 0; background: none; min-width: 0; }
+.recovery legend { padding: 0 0 5px; font-weight: 600; }
+.recovery label.row { cursor: pointer; padding: 7px 10px; border-radius: 7px; background: var(--elevated); }
+.recovery label.row:has(:checked) { box-shadow: inset 0 0 0 1px var(--blue); }
+.recovery label.row:has(:disabled) { cursor: default; color: var(--muted); }
+.recovery input[type=radio] { margin: 0; accent-color: var(--blue); }
+.recovery label:not(.row) { max-width: 680px; grid-template-columns: minmax(0, 1fr); }
+.recovery details { padding: 0 0 8px; }
+.recovery details[open] summary { margin-bottom: 5px; }
 @media (min-width: 760px) { .shell:has(.studio) aside { width: clamp(225px, 17vw, 280px); } }
 main:has(.studio) { display: flex; flex-direction: column; overflow: clip; }
 main:has(.studio) > .error { max-height: 16dvh; overflow: auto; flex-shrink: 0; }

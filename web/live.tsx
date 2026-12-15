@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Pause, Play, Square } from "lucide-react";
+import { Pause, Play, Square, TriangleAlert } from "lucide-react";
+import type { Agent } from "../src/definitions.js";
 import type { Run, Attempt } from "../src/engine.js";
 import type { Activity } from "../src/inspect.js";
 import { command, fileNames, modes, type Summary } from "./api";
@@ -8,37 +9,112 @@ import type { Usage } from "../src/usage.js";
 import { totals } from "../src/totals.js";
 import { money } from "./usage";
 
-interface Details extends GraphLibrary { run: Run; usage: Usage[]; activity: Activity[]; documents: Record<string, string> }
+interface Details extends GraphLibrary {
+  run: Run; usage: Usage[]; activity: Activity[]; documents: Record<string, string>;
+  agents?: Pick<Agent, "id" | "name" | "provider" | "model" | "tools">[];
+}
 
 function elapsed(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+function Recovery({ task, details, attempt }: { task: string; details: Details; attempt: Attempt }) {
+  const { run, jobs, agents = [] } = details;
+  const q = attempt.question!;
+  const [action, select] = useState("retry");
+  const [agent, assign] = useState("");
+  const [route, choose] = useState("");
+  const [instructions, setInstructions] = useState("");
+  const [skipReason, setSkipReason] = useState("");
+  const [pending, wait] = useState(false);
+  const node = run.flow.nodes.find((n) => n.id === attempt.node);
+  if (node?.kind !== "job") return null;
+  function name(id: string) {
+    const n = run.flow.nodes.find((n) => n.id === id);
+    if (n?.kind === "job") return jobs.find((j) => j.id === n.job)?.name ?? id;
+    if (n?.kind === "decision") return n.prompt;
+    if (n?.kind === "failure") return "End as failed";
+    return n?.kind === "end" || n?.kind === "success" ? "End" : id;
+  }
+  const job = name(node.id);
+  const current = agents.find((a) => a.id === node.agent);
+  const alternatives = agents.filter((a) => a.id !== node.agent);
+  const replacement = alternatives.find((a) => a.id === agent);
+  const missing = current?.tools.filter((t) => !replacement?.tools.includes(t));
+  const edges = run.flow.edges.filter((e) => e.from === node.id);
+  const outcomes = [...new Set(edges.filter((e) => !e.return).map((e) => e.outcome))];
+  const retries = attempt.history?.filter((h) => ["retry", "reassign"].includes(h.action)).length ?? 0;
+  const skip = action === "skip", change = action === "reassign";
+  const note = skip ? skipReason : instructions;
+  const required = skip || q.kind === "interrupted";
+  const who = change ? replacement?.name : current?.name ?? node.agent;
+  const prompt = skip ? "Reason for skipping (required)" : required ? "What did you verify, and how should the agent continue? (required)" : "Instructions for the retry (optional)";
+  const canSubmit = !pending && (!required || note.trim()) && (!skip || route) && (!change || replacement);
+  const legacy = q.text === "Error: Pi did not finish with a settled response";
+  return <section className="card stack questionBox recovery" aria-label={`Recovery for ${job}`}>
+    <div className="row wrap"><TriangleAlert/><strong>{job} couldn’t finish</strong>
+      <small>{current ? `${current.name} · ${current.provider}/${current.model}` : node.agent}{retries > 0 && ` · ${retries} ${retries === 1 ? "retry" : "retries"}`}</small>
+    </div>
+    <div role="status">{legacy ? "Pi stopped before confirming the result. Check for partial work before retrying." : q.text}</div>
+    {q.suggestion && q.suggestion.action !== "ask" && <small>Supervisor suggestion: {q.suggestion.reason}</small>}
+    {attempt.inputs.map((id) => {
+      const previous = run.attempts[id - 1];
+      return previous.result?.summary && <details key={id}><summary>Previous job: {name(previous.node)}</summary><span>{previous.result.summary}</span></details>;
+    })}
+    <form className="stack" onSubmit={async (e) => {
+      e.preventDefault(); if (!canSubmit) return;
+      wait(true);
+      try {
+        await command("resolve", { task, attempt: attempt.id, proposal: { action, agent: change ? agent : undefined,
+          outcome: skip ? route : undefined, reason: note.trim() || `Retry ${job} with ${who}. Check existing work before repeating any steps.` } });
+      } finally { wait(false); }
+    }}>
+      <fieldset className="row wrap" disabled={pending}>
+        <legend>What should Sinan do?</legend>
+        {[["retry", "Retry with the same agent"], ["reassign", "Choose another agent"], ["skip", "Skip this job"]].map(([value, label]) =>
+          <label className="row" key={value}><input type="radio" name="action" value={value} checked={action === value}
+            disabled={(value === "reassign" && !alternatives.length) || (value === "skip" && !outcomes.length)}
+            onChange={() => select(value)}/>{label}</label>)}
+      </fieldset>
+      {!alternatives.length && <small>{details.agents ? "This task has no other agents." : "Restart the runner after active work finishes to see replacement agents and saved error details."}</small>}
+      {change && <>
+        <label>Replacement agent<select required value={agent} onChange={(e) => assign(e.target.value)}>
+          <option value="" disabled>Choose an agent from this task…</option>
+          {alternatives.map((a) => <option key={a.id} value={a.id}>{a.name} · {a.provider}/{a.model}</option>)}
+        </select></label>
+        <small>This changes the agent for this job in this task only. {replacement && `Available tools: ${replacement.tools.join(", ") || "none"}.`}</small>
+        {replacement && !!missing?.length && <small className="caution">{replacement.name} doesn’t have access to {new Intl.ListFormat("en", { type: "disjunction" }).format(missing)}. Check that this agent can do the work.</small>}
+      </>}
+      {skip && <>
+        <div className="caution">This job will be marked skipped, not completed. The selected outcome takes effect immediately and may end the task. Verify any required output first.</div>
+        <label>Next step<select required value={route} onChange={(e) => choose(e.target.value)}>
+          <option value="" disabled>Choose an outcome and destination…</option>
+          {outcomes.map((outcome) => <option key={outcome} value={outcome}>{outcome} → {edges.filter((e) => e.outcome === outcome).map((e) => `${e.return ? "Return to " : ""}${name(e.to)}`).join(", ")}</option>)}
+        </select></label>
+      </>}
+      <label>{prompt}<input value={note} required={required} onChange={(e) => skip ? setSkipReason(e.target.value) : setInstructions(e.target.value)}/></label>
+      <div className="row wrap">
+        <button className="primary" disabled={!canSubmit}>{skip ? "Skip job and use this outcome" : `${run.paused ? "Queue retry" : "Retry"}${who ? ` with ${who}` : ""}`}</button>
+        {run.paused && <small>Task paused. {skip ? "If jobs remain, select Resume to run them." : "After queuing the retry, select Resume at the top to run it."}</small>}
+      </div>
+    </form>
+  </section>;
+}
+
 function Question({ task, run, attempt }: { task: string; run: Run; attempt: Attempt }) {
   const node = run.flow.nodes.find((n) => n.id === attempt.node);
   const [note, set] = useState("");
   const q = attempt.question;
-  const options = run.flow.edges.filter((e) => e.from === attempt.node && !e.return);
-  const [route, choose] = useState(options[0]?.outcome);
-  const [agent, assign] = useState("");
-  const resolve = (action: string) => command("resolve", { task, attempt: attempt.id,
-    proposal: { action, reason: note || q?.suggestion?.reason, agent: action === "reassign" ? agent : undefined, outcome: action === "skip" ? route : undefined } });
+  const answer = () => command("resolve", { task, attempt: attempt.id, proposal: { action: "answer", reason: note.trim() } });
   return <section className="card stack questionBox">
     <strong>{node?.kind === "decision" ? node.prompt : q?.text}</strong>
     {attempt.inputs.map((input) => <span key={input}>{run.attempts[input - 1].result?.summary}</span>)}
-    {q?.suggestion && <small>Orchestrator: {q.suggestion.action} — {q.suggestion.reason}</small>}
-    <input aria-label="Response" placeholder={q ? "Your answer or recovery instructions" : "Optional note"} value={note} onChange={(e) => set(e.target.value)}/>
+    {q?.suggestion?.action === "answer" && <small>Suggested answer: {q.suggestion.reason}</small>}
+    <input aria-label="Response" placeholder={q ? "Your answer" : "Optional note"} value={note} onChange={(e) => set(e.target.value)}/>
     <div className="row wrap">
       {node?.kind === "decision" && node.choices.map((outcome) => <button className="primary" key={outcome} onClick={() => command("decide", { task, attempt: attempt.id, outcome, note })}>{outcome}</button>)}
-      {q?.kind === "clarification" && <button className="primary" disabled={!note.trim()} onClick={() => resolve("answer")}>Answer</button>}
-      {q && q.kind !== "clarification" && <>
-        <button className="primary" disabled={!note && !q.suggestion} onClick={() => resolve("retry")}>Authorize retry</button>
-        <input aria-label="Replacement agent" placeholder="Agent ID" value={agent} onChange={(e) => assign(e.target.value)}/>
-        <button disabled={!agent || !note} onClick={() => resolve("reassign")}>Reassign</button>
-        <select aria-label="Forward outcome" value={route} onChange={(e) => choose(e.target.value)}>{[...new Set(options.map((e) => e.outcome))].map((v) => <option key={v}>{v}</option>)}</select>
-        <button disabled={!route || !note} onClick={() => resolve("skip")}>Skip and route</button>
-      </>}
+      {q?.kind === "clarification" && <button className="primary" disabled={!note.trim()} onClick={answer}>Answer</button>}
     </div>
   </section>;
 }
@@ -94,10 +170,14 @@ export function Live({ task, back }: { task: Summary; back: () => void }) {
         <button onClick={async () => { if (confirm("Delete this task and all local history?")) { await control("delete"); back(); } }}>Delete history</button>}
     </div>
     <small>{task.selection.reason} · {modes[task.mode]} · {task.status}{task.request.files.length > 0 && ` · ${fileNames(task)}`}</small>
-    {run?.reason && <span role="status">{run.reason}</span>}
+    {run?.reason && run.reason !== "Recovery needs a decision" && <span role="status">{run.reason}</span>}
+    {run?.paused && run.attempts.some((a) => !a.stale && a.state === "queued" && ["retry", "reassign"].includes(a.history?.at(-1)?.action ?? "")) &&
+      <span role="status">Retry queued. Select Resume at the top to continue.</span>}
     {run && <>
       {!terminal && run.heldReturns?.map((h) => <button key={h.target} onClick={() => command("extend", { task: task.id, attempt: h.target })}>Allow one more Return to {run.attempts[h.target - 1].node}</button>)}
-      {!terminal && run.attempts.filter((a) => !a.stale && a.state === "question").map((a) => <Question key={a.id} task={task.id} run={run} attempt={a}/>)}
+      {!terminal && run.attempts.filter((a) => !a.stale && a.state === "question").map((a) => a.question && a.question.kind !== "clarification"
+        ? <Recovery key={`${a.id}:${a.history?.length}`} task={task.id} details={details} attempt={a}/>
+        : <Question key={a.id} task={task.id} run={run} attempt={a}/>)}
       <div className="row wrap"><button aria-pressed={!timeline} onClick={() => toggle(false)}>Graph</button><button aria-pressed={timeline} onClick={() => toggle(true)}>Timeline</button>
         <small className="push">Orchestrator · {run.flow.orchestrator}</small></div>
       {!timeline && <Graph flow={run.flow} library={details} run={run} selected={selected} select={select}/>}
