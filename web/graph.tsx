@@ -5,10 +5,13 @@ import { Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodes
   useViewportStore, type Connection, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { Edge, Job, JobType, Placement, Workflow } from "../src/definitions.js";
+import { grid, snap } from "../src/geometry.js";
 import { general } from "../src/job-types.js";
 import type { Run } from "../src/engine.js";
 import { command } from "./api";
 import type { Catalog } from "./library";
+
+const snapGrid: [number, number] = [grid, grid];
 
 function position(n: Placement, i: number) {
   return { x: n.x ?? (i % 3) * 285, y: n.y ?? Math.floor(i / 3) * 200 };
@@ -75,7 +78,7 @@ export function Graph({ flow, library, run, selected, select, update, connect }:
       labelStyle: { fill: stroke }, labelBgStyle: { fill: "var(--canvas)" } };
   });
   return <div className="graph"><ReactFlow nodeTypes={nodeTypes} nodes={nodes} edges={edges} fitView minZoom={0.15} maxZoom={1.6}
-    nodesDraggable={!!update} nodesConnectable={!!connect} onConnect={connect} onNodeClick={(_, n) => select(n.id)}
+    snapToGrid={!!update} snapGrid={snapGrid} nodesDraggable={!!update} nodesConnectable={!!connect} onConnect={connect} onNodeClick={(_, n) => select(n.id)}
     onNodesChange={(changes) => {
       const resized = [...changes].filter((c) => c.type === "dimensions");
       if (resized.length) setSizes((old) => {
@@ -87,10 +90,10 @@ export function Graph({ flow, library, run, selected, select, update, connect }:
       const next = [...flow.nodes];
       for (const c of changes) if (c.type === "position" && c.position) {
         const i = next.findIndex((n) => n.id === c.id);
-        if (i >= 0) next[i] = { ...next[i], ...c.position };
+        if (i >= 0) next[i] = { ...next[i], x: snap(c.position.x), y: snap(c.position.y) };
       }
       update(next);
-    }} deleteKeyCode={null}><FitCanvas count={nodes.length}/><Background gap={18} color="#354b6e"/><Controls showInteractive={false} orientation="horizontal" position="bottom-center"/></ReactFlow></div>;
+    }} deleteKeyCode={null}><FitCanvas count={nodes.length}/><Background gap={grid} color="#354b6e"/><Controls showInteractive={false} orientation="horizontal" position="bottom-center"/></ReactFlow></div>;
 }
 
 export function GraphEditor({ flow, data, set, children }: {
@@ -120,7 +123,8 @@ export function GraphEditor({ flow, data, set, children }: {
     while (flow.nodes.some((n) => n.id === `${kind}-${index}`)) index++;
     const id = `${kind}-${index}`;
     const next: Placement = kind === "decision" ? { id, kind, prompt: "Approve?", choices: ["approve", "revise"] } : { id, kind };
-    update({ nodes: [...flow.nodes, next] }); select(id);
+    const { x, y } = position(next, flow.nodes.length);
+    update({ nodes: [...flow.nodes, { ...next, x: snap(x), y: snap(y) }] }); select(id);
   }
   const targets = flow.nodes.filter((n) => n.kind !== "start");
   const current = node && position(node, flow.nodes.indexOf(node));
@@ -150,9 +154,19 @@ export function GraphEditor({ flow, data, set, children }: {
       <div role="tabpanel" id="Job-settings" aria-labelledby="Job-tab" hidden={tab !== "Job"}>
         <label>Placement<select value={key ?? ""} onChange={(e) => select(e.target.value)}>{flow.nodes.map((n) => <option key={n.id}>{n.id}</option>)}</select></label>
         {node && current && <div className="row coordinates">
-          {(["x", "y"] as const).map((axis) => <label key={axis} className="row">{axis}<input type="number" value={Math.round(current[axis])} onChange={(e) => patch({ ...node, [axis]: Number(e.target.value) })}/></label>)}
+          {(["x", "y"] as const).map((axis) => <label key={`${key}:${axis}:${current[axis]}`} className="row">{axis}
+            <input type="number" step="any" defaultValue={current[axis]} onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
+            }} onBlur={({ currentTarget: input }) => {
+              const value = input.valueAsNumber;
+              if (Number.isFinite(value) && value !== current[axis]) {
+                input.value = String(snap(value));
+                patch({ ...node, [axis]: snap(value) });
+              } else input.value = String(current[axis]);
+            }}/>
+          </label>)}
           <button type="button" aria-label="Remove placement" title="Remove placement" onClick={() => {
-            const nodes = flow.nodes.filter((n) => n !== node);
+            const nodes = flow.nodes.map((n, i) => ({ ...n, ...position(n, i) })).filter((n) => n.id !== key);
             update({ nodes, edges: flow.edges.filter((e) => e.from !== key && e.to !== key) }); setKey(nodes[0]?.id);
           }}><Trash2/></button>
         </div>}

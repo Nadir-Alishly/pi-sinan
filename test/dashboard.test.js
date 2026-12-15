@@ -105,7 +105,16 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   assert.ok(readLibrary().agents.some((a) => a.id === "scout"));
   await page.getByRole("button", { name: "Workflows", exact: true }).click();
   await page.getByRole("button", { name: "New workflow" }).first().click();
+  const axis = (name) => page.getByRole("spinbutton", { name, exact: true });
   await page.getByRole("button", { name: "Add job" }).click();
+  assert.equal(await axis("x").inputValue(), "288");
+  for (const kind of ["decision", "success", "failure"]) {
+    await page.getByRole("button", { name: `Add ${kind}` }).click();
+    for (const name of ["x", "y"]) assert.equal(Number(await axis(name).inputValue()) % 18, 0);
+  }
+  await axis("x").fill("-40");
+  await axis("x").press("Enter");
+  assert.equal(await axis("x").inputValue(), "-36");
   await page.getByRole("tab", { name: "Job", selected: true }).waitFor();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).waitFor();
@@ -117,6 +126,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.locator('.react-flow__node[data-id="review"]').click();
   await page.getByRole("tab", { name: "Job", selected: true }).waitFor();
   assert.equal(await page.getByLabel("Return", { exact: true }).last().isChecked(), true);
+  assert.equal(await axis("y").inputValue(), "200"); // Existing off-grid position stays put.
   const review = page.locator('.react-flow__node[data-id="review"]');
   await review.getByText("Verification").waitFor();
   assert.deepEqual(await review.locator(".output").allTextContents(), ["approved", "changes_requested"]);
@@ -145,6 +155,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.mouse.move(box.x + 65, box.y + 38, { steps: 12 });
   await page.mouse.up();
   assert.ok((await review.boundingBox()).x > box.x + 20);
+  for (const name of ["x", "y"]) assert.equal(Number(await axis(name).inputValue()) % 18, 0);
   await page.getByRole("combobox", { name: /Assigned agent/ }).selectOption("");
   await page.getByRole("button", { name: "Validate" }).click();
   await page.getByText("review: assign an agent").waitFor();
@@ -182,7 +193,8 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText(/3 jobs · Ready/).waitFor();
   const saved = readLibrary().workflows[0];
-  assert.equal(saved.nodes.find((n) => n.id === "review").x, 127);
+  assert.equal(saved.nodes.find((n) => n.id === "review").x, 126);
+  assert.equal(saved.nodes.find((n) => n.id === "plan").x, undefined);
   assert.equal(saved.edges.filter((e) => e.return).length, 2);
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.getByLabel("Describe the task").fill("Test the saved starter");
