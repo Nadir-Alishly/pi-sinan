@@ -1,5 +1,5 @@
 import type { AgentSession, AgentSessionEvent, CreateAgentSessionOptions, ModelRuntime, ResourceLoader } from "@earendil-works/pi-coding-agent";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -13,26 +13,32 @@ export async function loadSdk(packageDir: string): Promise<typeof import("@earen
 export async function runnerModels(pi: Awaited<ReturnType<typeof loadSdk>>, root: string) {
   const runtime = await pi.ModelRuntime.create();
   const agentDir = pi.getAgentDir();
-  const settings = pi.SettingsManager.create(root, agentDir, { projectTrusted: false }).getGlobalSettings();
-  const bridge = settings.packages?.find((entry) => /^npm:pi-claude-bridge(?:@[^/]+)?$/.test(typeof entry === "string" ? entry : entry.source));
-  if (!bridge || (typeof bridge !== "string" && bridge.extensions?.length === 0)) return { runtime };
-  const folder = join(agentDir, "npm/node_modules/pi-claude-bridge");
-  const warning = "Claude Bridge failed to load. Check the global Pi package pi-claude-bridge and restart the Sinan runner.";
-  if (!existsSync(join(folder, "package.json"))) return { runtime, warning };
+  const warning = "Some global Pi extensions or providers failed to load. Check Pi startup warnings and restart the Sinan runner after fixing them.";
+  let failed = false;
   try {
-    // Load just the trusted global bridge factory. Do not activate project extensions, tools or commands.
+    const settingsManager = pi.SettingsManager.create(root, agentDir, { projectTrusted: false });
+    const packages = new pi.DefaultPackageManager({ cwd: root, agentDir, settingsManager });
+    const { extensions } = await packages.resolve(async () => { failed = true; return "skip"; });
+    const paths = extensions.filter((e) => e.enabled && e.metadata.scope === "user").map((e) => e.path);
+    // Resolve installed global factories only. Never attach their tools, commands or hooks to a session.
     const loader = new pi.DefaultResourceLoader({
       cwd: root, agentDir, settingsManager: pi.SettingsManager.inMemory({}, { projectTrusted: false }),
       noExtensions: true, noContextFiles: true, noSkills: true, noThemes: true, noPromptTemplates: true,
-      additionalExtensionPaths: [folder],
+      additionalExtensionPaths: paths,
     });
     await loader.reload();
     const result = loader.getExtensions();
-    const provider = result.runtime.pendingProviderRegistrations.find((p) => p.name === "claude-bridge");
-    if (result.errors.length || !provider) return { runtime, warning };
-    runtime.registerProvider(provider.name, provider.config);
-    return { runtime };
-  } catch { return { runtime, warning }; }
+    const loaded = new Set(result.extensions.map((e) => e.path));
+    failed ||= result.errors.length > 0;
+    function register(path: string, apply: () => void) {
+      if (!loaded.has(path)) return;
+      try { apply(); } catch { failed = true; }
+    }
+    for (const p of result.runtime.pendingProviderRegistrations) register(p.extensionPath, () => runtime.registerProvider(p.name, p.config));
+    for (const p of result.runtime.pendingNativeProviderRegistrations) register(p.extensionPath, () => runtime.registerNativeProvider(p.provider));
+    for (const m of result.runtime.pendingVirtualModelRegistrations) register(m.extensionPath, () => runtime.registerVirtualModel(m.definition));
+  } catch { failed = true; }
+  return { runtime, warning: failed ? warning : undefined };
 }
 
 export type SessionConfig = ({ role: "generator" } | { role: "worker" | "supervisor" | "selector"; taskDir: string }) & {

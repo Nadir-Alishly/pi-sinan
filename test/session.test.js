@@ -7,7 +7,7 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { getPackageDir } from "@earendil-works/pi-coding-agent";
 import { loadSdk, openSession, runnerModels, runTurn } from "../dist/session.js";
 
-test("the runner loads only the enabled global Claude Bridge provider alongside SDK models", async (t) => {
+test("the runner collects enabled global Pi providers, not disabled or project extensions", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "sinan-bridge-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const pi = await loadSdk(getPackageDir());
@@ -17,20 +17,26 @@ test("the runner loads only the enabled global Claude Bridge provider alongside 
   t.after(() => { if (original) process.env.PI_CODING_AGENT_DIR = original; else delete process.env.PI_CODING_AGENT_DIR; });
   mkdirSync(bridge, { recursive: true });
   const settings = join(dir, "settings.json");
-  writeFileSync(settings, JSON.stringify({ packages: ["npm:pi-claude-bridge"] }));
-  assert.match((await runnerModels(pi, root)).warning, /Claude Bridge/);
-  writeFileSync(join(bridge, "package.json"), JSON.stringify({ name: "pi-claude-bridge", pi: { extensions: ["./index.ts"] } }));
+  writeFileSync(join(bridge, "package.json"), JSON.stringify({ name: "pi-claude-bridge", version: "1.0.0", pi: { extensions: ["./index.ts"] } }));
   writeFileSync(join(bridge, "index.ts"), `export default (pi) => {
     const cfg = { api: "openai-completions", baseUrl: "http://127.0.0.1:1", apiKey: "fixture", models: [{ id: "opus", name: "Opus", reasoning: true, input: ["text"], contextWindow: 32000, maxTokens: 2048, cost: {input:0,output:0,cacheRead:0,cacheWrite:0} }] };
     pi.registerProvider("claude-bridge", cfg); pi.registerProvider("other", cfg);
   }`);
+  const fail = `export default () => { throw new Error("not enabled"); }`;
   mkdirSync(join(root, ".pi/extensions"), { recursive: true });
-  writeFileSync(join(root, ".pi/extensions/other.ts"), `export default () => { throw new Error("untrusted"); }`);
+  writeFileSync(join(root, ".pi/extensions/other.ts"), fail);
+  mkdirSync(join(dir, "extensions"));
+  writeFileSync(join(dir, "extensions/disabled.ts"), fail);
+  writeFileSync(settings, JSON.stringify({ packages: ["npm:pi-claude-bridge"], extensions: ["-extensions/disabled.ts"] }));
   const { runtime, warning } = await runnerModels(pi, root);
   assert.equal(warning, undefined);
   assert.ok((await runtime.getAvailable()).some((m) => m.provider === "claude-bridge" && m.id === "opus"));
-  assert.equal(runtime.getModel("other", "opus"), undefined);
-  writeFileSync(settings, "{}");
+  assert.ok(runtime.getModel("other", "opus"));
+  writeFileSync(settings, JSON.stringify({ packages: ["npm:pi-claude-bridge"] }));
+  const partial = await runnerModels(pi, root);
+  assert.match(partial.warning, /global Pi extensions/);
+  assert.ok(partial.runtime.getModel("other", "opus"));
+  writeFileSync(settings, JSON.stringify({ packages: [{ source: "npm:pi-claude-bridge", extensions: [] }] }));
   assert.equal((await runnerModels(pi, root)).runtime.getModel("claude-bridge", "opus"), undefined);
 });
 
