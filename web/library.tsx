@@ -79,14 +79,20 @@ export function LibraryPage({ section: page }: { section: Section }) {
       load(await command<Catalog>("library")); set(undefined);
     } finally { pending(false); }
   }
-  if (item) return <form className={`editor stack ${"nodes" in item ? "studio" : ""}`} onSubmit={(e) => { e.preventDefault(); void save(item); }}>
-    <div className="row wrap"><h2>{previous ? `Edit ${singular}` : `New ${singular}`}</h2>
-      <button type="button" className="push" onClick={() => set(undefined)}>Cancel</button>
-      {previous && <button type="button" disabled={!!used?.length || (kind === "types" && item.id === general.id)} onClick={() => { if (confirm(`Delete ${item.name} globally?`)) void save(null); }}>Delete</button>}
-      <button className="primary" disabled={saving}>Save</button></div>
+  const fields = item && <>
     <label>Name<input required value={item.name} onChange={(e) => set({ ...item, name: e.target.value })}/></label>
     <label>ID<input required disabled={!!previous} pattern={String.raw`[A-Za-z0-9_\-]{1,80}`} value={item.id} onChange={(e) => set({ ...item, id: e.target.value })}/></label>
     <label>Description<input required={kind === "types"} value={item.description} onChange={(e) => set({ ...item, description: e.target.value })}/></label>
+  </>;
+  if (item) return <form className={`editor stack ${"nodes" in item ? "studio" : ""}`} onSubmit={(e) => { e.preventDefault(); void save(item); }}>
+    <div className="row editorTitle"><h2>{"nodes" in item && item.name ? item.name : `${previous ? "Edit" : "New"} ${singular}`}</h2>
+      <button type="button" className="push" onClick={() => set(undefined)}>Cancel</button>
+      {previous && <button type="button" disabled={!!used?.length || (kind === "types" && item.id === general.id)} onClick={() => { if (confirm(`Delete ${item.name} globally?`)) void save(null); }}>Delete</button>}
+      <button className="primary" disabled={saving}>Save</button></div>
+    {"nodes" in item ? <GraphEditor flow={item} data={data} set={set}>
+      {fields}
+      <label>Category<input value={item.category} onChange={(e) => set({ ...item, category: e.target.value })}/></label>
+    </GraphEditor> : fields}
     {used?.length ? <small>Used by {used.map((w) => w.name).join(", ")}</small> : null}
     {"tools" in item && <AgentFields data={data} item={item} set={set}/>}
     {"color" in item && <fieldset className="row wrap palette"><legend>Color</legend>
@@ -95,7 +101,6 @@ export function LibraryPage({ section: page }: { section: Section }) {
       </label>)}
     </fieldset>}
     {"skill" in item && <JobFields types={data.types} item={item} set={set}/>}
-    {"nodes" in item && <><label>Category<input value={item.category} onChange={(e) => set({ ...item, category: e.target.value })}/></label><GraphEditor flow={item} data={data} set={set}/></>}
   </form>;
   const rows = data[kind].filter((v) => `${v.name} ${v.id} ${v.description}`.toLowerCase().includes(filter.toLowerCase()) && (!category || ("category" in v && v.category === category)));
   return <>

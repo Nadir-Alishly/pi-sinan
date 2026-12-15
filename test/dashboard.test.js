@@ -84,9 +84,18 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   const { readLibrary } = await import("../dist/library.js");
   assert.ok(readLibrary().agents.some((a) => a.id === "scout"));
   await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await page.getByRole("button", { name: "New workflow" }).first().click();
+  await page.getByRole("button", { name: "Add job" }).click();
+  await page.getByRole("tab", { name: "Job", selected: true }).waitFor();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByLabel("Search workflows").fill("Plan");
   await page.getByText("Plan, build and review", { exact: true }).click();
-  await page.getByRole("combobox", { name: /Placement/ }).selectOption("review");
+  await page.getByRole("tab", { name: "Workflow", selected: true }).waitFor();
+  await page.getByRole("combobox", { name: /Orchestrator/ }).waitFor();
+  await page.locator('.react-flow__node[data-id="review"]').click();
+  await page.getByRole("tab", { name: "Job", selected: true }).waitFor();
   assert.equal(await page.getByLabel("Return", { exact: true }).last().isChecked(), true);
   const review = page.locator('.react-flow__node[data-id="review"]');
   await review.getByText("Verification").waitFor();
@@ -99,14 +108,54 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   assert.equal(await page.getByLabel("Outcome", { exact: true }).last().inputValue(), "changes_requested");
   assert.equal(await page.getByLabel("Target", { exact: true }).last().inputValue(), "done");
   await page.getByRole("button", { name: "Disconnect", exact: true }).last().click();
+  const canvas = page.locator(".studio .graph");
+  const initial = await canvas.boundingBox();
+  const box = await review.boundingBox();
+  await page.evaluate(() => {
+    window.badFrames = 0;
+    const sample = () => {
+      const nodes = [...document.querySelectorAll(".react-flow__node")];
+      if (nodes.length !== 7 || nodes.some((n) => getComputedStyle(n).visibility !== "visible") || document.querySelectorAll(".react-flow__edge").length !== 8) window.badFrames++;
+      window.frame = requestAnimationFrame(sample);
+    };
+    sample();
+  });
+  await page.mouse.move(box.x + 30, box.y + 18);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 65, box.y + 38, { steps: 12 });
+  await page.mouse.up();
+  assert.ok((await review.boundingBox()).x > box.x + 20);
   await page.getByRole("combobox", { name: /Assigned agent/ }).selectOption("");
   await page.getByRole("button", { name: "Validate" }).click();
   await page.getByText("review: assign an agent").waitFor();
+  assert.deepEqual(await canvas.boundingBox(), initial);
+  assert.equal(await page.evaluate(() => { cancelAnimationFrame(window.frame); return window.badFrames; }), 0);
+  for (const [width, height] of [[1320, 850], [1024, 640], [375, 740]]) {
+    await page.setViewportSize({ width, height });
+    if (width === 375) await page.getByLabel("Expand sidebar").waitFor();
+    await page.waitForFunction(() => {
+      const graph = document.querySelector(".studio .graph").getBoundingClientRect();
+      return [...document.querySelectorAll(".react-flow__node")].every((n) => {
+        const r = n.getBoundingClientRect();
+        return r.left >= graph.left && r.right <= graph.right && r.top >= graph.top && r.bottom <= graph.bottom;
+      });
+    });
+    assert.ok(await page.evaluate(() => {
+      const dock = document.querySelector(".agentDock").getBoundingClientRect();
+      const main = document.querySelector("main");
+      return main.scrollHeight === main.clientHeight && main.scrollWidth === main.clientWidth &&
+        document.documentElement.scrollHeight === innerHeight && dock.bottom === innerHeight;
+    }));
+    if (process.env.SINAN_SCREEN) await page.screenshot({ path: `${process.env.SINAN_SCREEN}.${width}.png` });
+  }
+  await page.setViewportSize({ width: 1320, height: 850 });
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText(/3 jobs · Draft/).waitFor();
   await page.getByText("Plan, build and review", { exact: true }).click();
+  await page.getByRole("tab", { name: "Job" }).click();
   await page.getByRole("combobox", { name: /Placement/ }).selectOption("review");
-  await page.getByRole("combobox", { name: /Assigned agent/ }).selectOption("reviewer");
+  await page.getByRole("region", { name: "Agent library" }).getByRole("button", { name: /reviewer/ }).click();
+  assert.equal(await page.getByRole("combobox", { name: /Assigned agent/ }).inputValue(), "reviewer");
   await page.getByRole("spinbutton", { name: "x", exact: true }).fill("127");
   await page.getByRole("button", { name: "Validate" }).click();
   await page.getByText("Ready to run").waitFor();

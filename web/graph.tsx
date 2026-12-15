@@ -1,5 +1,8 @@
-import { useState, type ReactNode } from "react";
-import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Connection, type Node, type NodeProps } from "@xyflow/react";
+import { useEffect, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { Bot, CheckCheck, Plus, Trash2, Unlink } from "lucide-react";
+import { Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodesInitialized, useReactFlow,
+  useViewportStore, type Connection, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { Edge, Job, JobType, Placement, Workflow } from "../src/definitions.js";
 import { general } from "../src/job-types.js";
@@ -8,7 +11,7 @@ import { command } from "./api";
 import type { Catalog } from "./library";
 
 function position(n: Placement, i: number) {
-  return { x: n.x ?? (i % 3) * 300, y: n.y ?? Math.floor(i / 3) * 164 };
+  return { x: n.x ?? (i % 3) * 285, y: n.y ?? Math.floor(i / 3) * 200 };
 }
 
 export interface GraphLibrary {
@@ -28,11 +31,22 @@ function JobCard({ data, isConnectable }: NodeProps<Node<{ label: ReactNode; out
 }
 const nodeTypes = { job: JobCard };
 
+function FitCanvas({ count }: { count: number }) {
+  const { fitView } = useReactFlow();
+  const ready = useNodesInitialized();
+  const width = useViewportStore((s) => s.width);
+  const height = useViewportStore((s) => s.height);
+  useEffect(() => { if (ready) void fitView(); }, [ready, width, height, count, fitView]);
+  return null;
+}
+
 export function Graph({ flow, library, run, selected, select, update, connect }: {
   library: GraphLibrary;
   flow: Workflow; run?: Run; selected?: string; select: (id: string) => void;
   update?: (nodes: Placement[]) => void; connect?: (c: Connection) => void;
 }) {
+  // React Flow discards handle bounds when a controlled node loses its measurements.
+  const [sizes, setSizes] = useState(new Map<string, Node["measured"]>());
   const outputs = new Map<string, string[]>();
   const nodes: Node[] = flow.nodes.map((n, i) => {
     const a = run?.attempts.findLast((v) => v.node === n.id && !v.stale);
@@ -41,7 +55,7 @@ export function Graph({ flow, library, run, selected, select, update, connect }:
     if (job) outputs.set(n.id, job.outcomes);
     const title = job ? job.name : n.kind === "job" ? n.job ?? "Choose job" : n.kind === "decision" ? n.prompt || "Decision" : n.kind;
     const state = a?.skipped ? "skipped" : a?.state;
-    return { id: n.id, position: position(n, i), selected: selected === n.id,
+    return { id: n.id, measured: sizes.get(n.id), position: position(n, i), selected: selected === n.id,
       sourcePosition: Position.Right, targetPosition: Position.Left,
       type: n.kind === "job" ? "job" : n.kind === "start" ? "input" : ["success", "failure"].includes(n.kind) ? "output" : "default",
       style: type && { borderColor: type.color, background: `color-mix(in srgb, ${type.color} 14%, var(--surface))` },
@@ -55,13 +69,20 @@ export function Graph({ flow, library, run, selected, select, update, connect }:
     const stroke = e.return ? "var(--red)" : "var(--muted)";
     const port = outputs.get(e.from)?.indexOf(e.outcome) ?? -1;
     return { id: e.id, source: e.from, sourceHandle: port >= 0 ? String(port) : undefined, target: e.to, type: "smoothstep",
+      pathOptions: e.return ? { stepPosition: 0.9 } : undefined,
       label: port < 0 ? `${e.return ? "↩ " : ""}${e.outcome}` : e.return ? "↩" : undefined,
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke }, style: { stroke, strokeDasharray: e.return ? "6 4" : undefined },
       labelStyle: { fill: stroke }, labelBgStyle: { fill: "var(--canvas)" } };
   });
-  return <div className="graph"><ReactFlow nodeTypes={nodeTypes} nodes={nodes} edges={edges} fitView fitViewOptions={{ padding: 0.2 }} minZoom={0.15} maxZoom={1.6}
+  return <div className="graph"><ReactFlow nodeTypes={nodeTypes} nodes={nodes} edges={edges} fitView minZoom={0.15} maxZoom={1.6}
     nodesDraggable={!!update} nodesConnectable={!!connect} onConnect={connect} onNodeClick={(_, n) => select(n.id)}
     onNodesChange={(changes) => {
+      const resized = [...changes].filter((c) => c.type === "dimensions");
+      if (resized.length) setSizes((old) => {
+        const next = new Map(old);
+        for (const c of resized) if (c.dimensions) next.set(c.id, c.dimensions);
+        return next;
+      });
       if (!update || ![...changes].some((c) => c.type === "position" && c.position)) return;
       const next = [...flow.nodes];
       for (const c of changes) if (c.type === "position" && c.position) {
@@ -69,16 +90,21 @@ export function Graph({ flow, library, run, selected, select, update, connect }:
         if (i >= 0) next[i] = { ...next[i], ...c.position };
       }
       update(next);
-    }} deleteKeyCode={null}><Background gap={18} color="#354b6e"/><Controls showInteractive={false}/></ReactFlow></div>;
+    }} deleteKeyCode={null}><FitCanvas count={nodes.length}/><Background gap={18} color="#354b6e"/><Controls showInteractive={false} orientation="horizontal" position="bottom-center"/></ReactFlow></div>;
 }
 
-export function GraphEditor({ flow, data, set }: { flow: Workflow; data: Catalog; set: (w: Workflow) => void }) {
-  const [key, select] = useState(flow.nodes[0]?.id);
-  const [issues, show] = useState<string[]>();
+export function GraphEditor({ flow, data, set, children }: {
+  flow: Workflow; data: Catalog; set: (w: Workflow) => void; children: ReactNode;
+}) {
+  const [key, setKey] = useState(flow.nodes[0]?.id);
+  const [tab, setTab] = useState("Workflow");
+  const [validation, show] = useState<{ flow: Workflow; issues: string[] }>();
+  const issues = validation?.flow === flow ? validation.issues : undefined;
+  function select(id: string) { setKey(id); setTab("Job"); }
   const node = flow.nodes.find((n) => n.id === key);
   const agents = data.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>);
   const outcomes = (n: Placement) => n.kind === "job" ? data.jobs.find((j) => j.id === n.job)?.outcomes ?? [] : n.kind === "decision" ? n.choices : n.kind === "start" ? ["start"] : [];
-  function update(changes: Partial<Workflow>) { show(undefined); set({ ...flow, ...changes }); }
+  function update(changes: Partial<Workflow>) { set({ ...flow, ...changes }); }
   function patch(value: Placement) { update({ nodes: flow.nodes.map((n) => n.id === value.id ? value : n) }); }
   function edge(value: Edge) { update({ edges: flow.edges.map((e) => e.id === value.id ? value : e) }); }
   function link(source: string, target: string, port?: string | null) {
@@ -98,37 +124,78 @@ export function GraphEditor({ flow, data, set }: { flow: Workflow; data: Catalog
   }
   const targets = flow.nodes.filter((n) => n.kind !== "start");
   const current = node && position(node, flow.nodes.indexOf(node));
-  return <div className="stack">
-    <div className="row wrap">
-      <label className="row">Orchestrator<select value={flow.orchestrator ?? ""} onChange={(e) => update({ orchestrator: e.target.value || undefined })}><option value="">Assign…</option>{agents}</select></label>
-      {(["start", "job", "decision", "success", "failure"] as const).map((k) => <button key={k} type="button" disabled={k === "start" && flow.nodes.some((n) => n.kind === "start")} onClick={() => add(k)}>+ {k}</button>)}
-      <button type="button" className="push" onClick={async () => show(await command<string[]>("validate", { value: flow }))}>Validate</button>
+  return <div className="workbench">
+    <div className="row tools">
+      {(["start", "job", "decision", "success", "failure"] as const).map((k) => k === "start" && flow.nodes.some((n) => n.kind === "start") ? null :
+        <button key={k} type="button" aria-label={`Add ${k}`} onClick={() => add(k)}><Plus/>{k}</button>)}
+      <button type="button" className="push" onClick={async () => show({ flow, issues: await command<string[]>("validate", { value: flow }) })}><CheckCheck/>Validate</button>
     </div>
-    {issues && <div role="status">{issues.length ? issues.map((m) => <p key={m} className="error">{m}</p>) : "Ready to run"}</div>}
     <Graph flow={flow} library={data} selected={key} select={select} update={(nodes) => update({ nodes })} connect={({ source, target, sourceHandle }) => link(source, target, sourceHandle)}/>
-    <div className="row wrap"><label className="row">Placement<select value={key ?? ""} onChange={(e) => select(e.target.value)}>{flow.nodes.map((n) => <option key={n.id}>{n.id}</option>)}</select></label>
-      {node && current && <>{(["x", "y"] as const).map((axis) => <label key={axis} className="row">{axis}<input className="coordinate" type="number" value={Math.round(current[axis])} onChange={(e) => patch({ ...node, [axis]: Number(e.target.value) })}/></label>)}
-        <button className="push" type="button" onClick={() => {
-          const nodes = flow.nodes.filter((n) => n !== node);
-          update({ nodes, edges: flow.edges.filter((e) => e.from !== key && e.to !== key) }); select(nodes[0]?.id);
-        }}>Remove placement</button></>}
-    </div>
-    {node?.kind === "job" && <div className="row wrap">
-      <label className="row">Job<select value={node.job ?? ""} onChange={(e) => patch({ ...node, job: e.target.value || undefined })}><option value="">Choose…</option>{data.jobs.map((j) => <option key={j.id} value={j.id}>{j.name}</option>)}</select></label>
-      <label className="row">Assigned agent<select value={node.agent ?? ""} onChange={(e) => patch({ ...node, agent: e.target.value || undefined })}><option value="">Assign…</option>{agents}</select></label>
-    </div>}
-    {node?.kind === "decision" && <div className="row wrap"><label>Question<input value={node.prompt} onChange={(e) => patch({ ...node, prompt: e.target.value })}/></label>
-      <label>Choices (comma separated)<input value={node.choices.join(",")} onChange={(e) => patch({ ...node, choices: e.target.value.split(",").map((v) => v.trim()) })}/></label>
-      <label>Unattended route<select value={node.unattended ?? ""} onChange={(e) => patch({ ...node, unattended: e.target.value || undefined })}><option value="">Wait for user</option>{node.choices.map((v, i) => <option key={i}>{v}</option>)}</select></label></div>}
-    {node && <div className="stack">
-      {flow.edges.filter((e) => e.from === key).map((e) => <div className="row wrap" key={e.id}>
-        <select aria-label="Outcome" value={e.outcome} onChange={(v) => edge({ ...e, outcome: v.target.value })}>{[...new Set([e.outcome, ...outcomes(node)])].map((o) => <option key={o}>{o}</option>)}</select>→
-        <select aria-label="Target" value={e.to} onChange={(v) => edge({ ...e, to: v.target.value })}>{targets.map((target) => <option key={target.id}>{target.id}</option>)}</select>
-        <label className="row"><input type="checkbox" checked={!!e.return} onChange={(v) => edge({ ...e, return: v.target.checked })}/>Return</label>
-        <button type="button" onClick={() => update({ edges: flow.edges.filter((v) => v !== e) })}>Disconnect</button></div>)}
-      {outcomes(node).length > 0 && <label className="row">Connect to<select value="" onChange={(e) => link(key, e.target.value)}><option value="">Select target…</option>{targets.map((target) => <option key={target.id}>{target.id}</option>)}</select></label>}
-    </div>}
-    <h3>Agents · {data.agents.length}</h3>
-    <div className="grid">{data.agents.map((a) => <button type="button" className="card tile" key={a.id} disabled={node?.kind !== "job"} onClick={() => node?.kind === "job" && patch({ ...node, agent: a.id })}><strong>{a.name}</strong><span>{a.description}</span><small>{flow.nodes.filter((n) => n.kind === "job" && n.agent === a.id).length} jobs</small></button>)}</div>
+    <section className="inspector">
+      <div role="tablist" aria-label="Settings" className="row">
+        {["Workflow", "Job"].map((name) => <button key={name} type="button" role="tab" id={`${name}-tab`} aria-controls={`${name}-settings`}
+          aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} onClick={() => setTab(name)} onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            e.preventDefault();
+            const next = tab === "Job" ? "Workflow" : "Job";
+            setTab(next); document.getElementById(`${next}-tab`)?.focus();
+          }}>{name}</button>)}
+      </div>
+      {issues && <div role="status">{issues.length ? issues.map((m) => <p key={m} className="error">{m}</p>) : "Ready to run"}</div>}
+      <div role="tabpanel" id="Workflow-settings" aria-labelledby="Workflow-tab" hidden={tab !== "Workflow"}
+        onInvalidCapture={() => flushSync(() => setTab("Workflow"))}>
+        {children}
+        <label>Orchestrator<select value={flow.orchestrator ?? ""} onChange={(e) => update({ orchestrator: e.target.value || undefined })}><option value="">Assign…</option>{agents}</select></label>
+      </div>
+      <div role="tabpanel" id="Job-settings" aria-labelledby="Job-tab" hidden={tab !== "Job"}>
+        <label>Placement<select value={key ?? ""} onChange={(e) => select(e.target.value)}>{flow.nodes.map((n) => <option key={n.id}>{n.id}</option>)}</select></label>
+        {node && current && <div className="row coordinates">
+          {(["x", "y"] as const).map((axis) => <label key={axis} className="row">{axis}<input type="number" value={Math.round(current[axis])} onChange={(e) => patch({ ...node, [axis]: Number(e.target.value) })}/></label>)}
+          <button type="button" aria-label="Remove placement" title="Remove placement" onClick={() => {
+            const nodes = flow.nodes.filter((n) => n !== node);
+            update({ nodes, edges: flow.edges.filter((e) => e.from !== key && e.to !== key) }); setKey(nodes[0]?.id);
+          }}><Trash2/></button>
+        </div>}
+        {node?.kind === "job" && <>
+          <label className="row">Job<select value={node.job ?? ""} onChange={(e) => patch({ ...node, job: e.target.value || undefined })}>
+            <option value="">Choose…</option>{data.jobs.map((j) => <option key={j.id} value={j.id}>{j.name}</option>)}
+          </select></label>
+          <label className="row">Assigned agent<select value={node.agent ?? ""} onChange={(e) => patch({ ...node, agent: e.target.value || undefined })}>
+            <option value="">Assign…</option>{agents}
+          </select></label>
+        </>}
+        {node?.kind === "decision" && <>
+          <label>Question<input value={node.prompt} onChange={(e) => patch({ ...node, prompt: e.target.value })}/></label>
+          <label>Choices (comma separated)<input value={node.choices.join(",")} onChange={(e) => patch({ ...node, choices: e.target.value.split(",").map((v) => v.trim()) })}/></label>
+          <label>Unattended route<select value={node.unattended ?? ""} onChange={(e) => patch({ ...node, unattended: e.target.value || undefined })}>
+            <option value="">Wait for user</option>{node.choices.map((v, i) => <option key={i}>{v}</option>)}
+          </select></label>
+        </>}
+        {node && <div className="stack routes">
+          {outcomes(node).length > 0 && <strong>Connections</strong>}
+          {flow.edges.filter((e) => e.from === key).map((e) => <div className="route" key={e.id}>
+            <select aria-label="Outcome" value={e.outcome} onChange={(v) => edge({ ...e, outcome: v.target.value })}>
+              {[...new Set([e.outcome, ...outcomes(node)])].map((o) => <option key={o}>{o}</option>)}
+            </select>→
+            <select aria-label="Target" value={e.to} onChange={(v) => edge({ ...e, to: v.target.value })}>
+              {targets.map((target) => <option key={target.id}>{target.id}</option>)}
+            </select>
+            <label className="row"><input type="checkbox" checked={!!e.return} onChange={(v) => edge({ ...e, return: v.target.checked })}/>Return</label>
+            <button type="button" onClick={() => update({ edges: flow.edges.filter((v) => v !== e) })}><Unlink/>Disconnect</button>
+          </div>)}
+          {outcomes(node).length > 0 && <label className="row">Connect to<select value="" onChange={(e) => link(key, e.target.value)}>
+            <option value="">Select target…</option>{targets.map((target) => <option key={target.id}>{target.id}</option>)}
+          </select></label>}
+        </div>}
+      </div>
+    </section>
+    <section className="agentDock" aria-label="Agent library">
+      <h3>Agent library · {data.agents.length}</h3>
+      <div className="row">{data.agents.map((a) => <button type="button" className="card" key={a.id} title={a.description || a.model}
+        disabled={node?.kind !== "job"} aria-pressed={node?.kind === "job" && node.agent === a.id}
+        onClick={() => { if (node?.kind === "job") { patch({ ...node, agent: a.id }); setTab("Job"); } }}>
+        <Bot/><span><strong>{a.name}</strong><small>{a.model} · {flow.nodes.filter((n) => n.kind === "job" && n.agent === a.id).length} jobs</small></span>
+      </button>)}</div>
+    </section>
   </div>;
 }

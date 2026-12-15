@@ -98,12 +98,51 @@ header { min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--gri
 .live summary { color: var(--secondary); cursor: pointer; }
 .live pre { white-space: pre-wrap; max-height: 300px; overflow: auto; padding: 10px; background: var(--canvas); }
 .questionBox { border-left: 3px solid var(--gold); }
-.editor.studio { max-width: none; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.studio > :not(label) { grid-column: 1/-1; }
-.coordinate { width: 85px; }
+@media (min-width: 760px) { .shell:has(.studio) aside { width: clamp(225px, 17vw, 280px); } }
+main:has(.studio) { display: flex; flex-direction: column; overflow: clip; }
+main:has(.studio) > .error { max-height: 16dvh; overflow: auto; flex-shrink: 0; }
+.library:has(.studio) { padding: 0; flex: 1; min-height: 0; }
+.editor.studio { height: 100%; max-width: none; grid-template-rows: auto minmax(0, 1fr); gap: 0; }
+.studio .editorTitle { padding: 8px 14px; border-bottom: 1px solid var(--grid); }
+.studio h2, .agentDock strong, .agentDock small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editorTitle button { flex: none; }
+.workbench { display: grid; grid-template-columns: minmax(0, 1fr) clamp(284px, 22vw, 350px); grid-template-rows: auto minmax(0,1fr) auto; min-width: 0; }
+.workbench .graph { min-height: 0; min-width: 0; height: 100%; border: 0; border-radius: 0; }
+.tools { padding: 5px 8px; gap: 3px; border-bottom: 1px solid var(--grid); overflow-x: auto; }
+.tools button { flex: none; text-transform: capitalize; gap: 4px; font-size: 12px; }
+.tools svg.lucide { width: 14px; }
+.tools .push { color: var(--teal); }
+.inspector { grid-area: 1 / 2 / 4; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--grid); }
+.inspector [role=tablist] { border-bottom: 1px solid var(--grid); flex: none; }
+.inspector [role=tab] { flex: 1; justify-content: center; border-radius: 0; border-bottom: 2px solid transparent; height: 39px; }
+.inspector [aria-selected=true] { border-color: var(--blue); color: var(--text); }
+.inspector [role=status] { padding: 9px 14px; color: var(--green); max-height: 30%; overflow: auto; flex: none; background: var(--canvas); }
+.inspector .error { padding: 3px 0; }
+.inspector [role=tabpanel]:not([hidden]) { display: grid; align-content: start; gap: 14px; overflow: auto; padding: 14px; grid-template-columns: minmax(0, 1fr); }
+.inspector select, .inspector input:not([type=checkbox]) { width: 100%; }
+.inspector .row select { flex: 1; }
+.coordinates button:hover { color: var(--red); }
+.routes { gap: 9px; }
+.route { display: grid; grid-template-columns: minmax(0, 1.6fr) auto minmax(0, 1fr); align-items: center; gap: 5px; border-bottom: 1px solid var(--grid); padding-bottom: 6px; font-size: 12px; }
+.route select { padding: 6px 3px; }
+.route button { grid-column: 2 / 4; justify-self: end; padding-inline: 3px; font-size: 11px; }
+.agentDock { min-width: 0; padding: 0 12px 10px; border-top: 1px solid var(--grid); background: var(--surface); }
+.agentDock h3 { padding-left: 0; }
+.agentDock .row { overflow-x: auto; padding: 3px; margin: -3px; }
+.agentDock button { flex: 1 0 134px; max-width: 185px; padding: 6px 10px; text-align: left; background: var(--elevated); }
+.agentDock button[aria-pressed=true] { border-color: var(--teal); }
+.agentDock svg { color: var(--teal); }
+.agentDock span { min-width: 0; }
+.agentDock small, .agentDock strong { display: block; font-size: 12px; }
+.agentDock small { font-size: 11px; }
 .graph { height: clamp(320px, 50vh, 650px); border: 1px solid var(--grid); border-radius: 8px; overflow: hidden; }
 .graph .react-flow { --xy-background-color: var(--canvas); --xy-node-background-color: var(--surface); --xy-node-color: var(--text); --xy-node-border: 1px solid var(--wire); --xy-node-border-radius: 8px; --xy-node-boxshadow-selected: 0 0 0 2px var(--blue); }
 .graph .react-flow__node { width: 195px; padding: 12px; }
+.graph .react-flow__controls { background: var(--surface); border: 1px solid var(--wire); border-radius: 6px; overflow: hidden; }
+.graph .react-flow__controls button { color: var(--text); background: var(--surface); border-color: var(--grid); padding: 5px; }
+.graph .react-flow__controls svg { fill: currentColor; }
+.graph .react-flow__attribution { background: var(--surface); }
+.graph .react-flow__attribution a { color: var(--secondary); }
 .graph .react-flow__node-job { background: var(--surface); border: 1px solid var(--wire); border-radius: 8px; padding: 0; }
 .graph .react-flow__node-job.selected { box-shadow: 0 0 0 2px var(--text); }
 .react-flow__node-job .nodeText { padding: 9px 12px; }
@@ -115,7 +154,13 @@ header { min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--gri
 .editor fieldset { min-width: 0; max-height: 225px; overflow-y: auto; }
 .editor label { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 759px) {
-  .editor.studio { grid-template-columns: 1fr; }
+  .tools { padding-inline: 4px; gap: 0; }
+  .tools button { padding-inline: 5px; gap: 2px; }
+  .workbench { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) min(32dvh, 255px) auto; }
+  .inspector { grid-area: 3 / 1; border-left: 0; border-top: 1px solid var(--grid); }
+  .studio .editorTitle { padding: 5px 8px; gap: 2px; }
+  .studio h2 { font-size: 14px; }
+  .agentDock h3 { padding-block: 3px; }
   aside { position: fixed; inset: 0 auto 0 0; z-index: 20; width: min(90vw, 322px); }
   .composer .row.wrap { gap: 10px; }
   .composer .picker { max-width: calc(100% - 48px); }

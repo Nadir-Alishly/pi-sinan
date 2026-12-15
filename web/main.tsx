@@ -83,6 +83,7 @@ function App() {
   const [filter, setFilter] = useState("");
   useEffect(() => {
     const controller = new AbortController();
+    matchMedia("(max-width: 759px)").addEventListener("change", (e) => collapse(e.matches), { signal: controller.signal });
     let timer = 0, version = 0;
     const refresh = async () => {
       const seq = ++version;
@@ -115,7 +116,7 @@ function App() {
       {error && <div className="error row" role="alert">{error}<button className="push" onClick={() => warn("")}>Dismiss</button></div>}
       {!online && <p role="status">{data ? "Disconnected. Reconnecting…" : "Connecting to Sinan… Open /sinan in Pi if this persists."}</p>}
       {data && (page === "Jobs" || page === "Agents" || page === "Workflows") && <div className="library"><LibraryPage key={page} section={page}/></div>}
-      {data && <div className={page === "Tasks" && active ? "library" : "content"}>
+      {data && (page === "Home" || page === "Tasks" || page === "Settings") && <div className={page === "Tasks" && active ? "library" : "content"}>
         {page === "Home" && <><Composer data={data} open={open}/><section><h3>Recent</h3>{tasks.length ? <TaskRows tasks={tasks.slice(0, 3)} open={open}/> : <p>No tasks yet. Start one above.</p>}</section><UsageChart tasks={tasks}/></>}
         {page === "Tasks" && (active ? (["choose", "confirm", "selecting"].includes(active.status) ? <Selection key={selected} task={active} data={data}/> : <Live key={selected} task={active} back={() => go("Tasks")}/>) : <section><h2>Tasks</h2>{!tasks.length && <p>No tasks yet.</p>}<TaskRows tasks={tasks} open={open}/></section>)}
         {page === "Settings" && <Preferences data={data}/>}
