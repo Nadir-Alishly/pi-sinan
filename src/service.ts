@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { validate, workflow, type Agent, type Resources } from "./definitions.js";
 import { automatic, proposal, resolveQuestion, unattended, workspaceStamp, type Question } from "./recovery.js";
+import { generate } from "./generate.js";
 import { projectUsage, taskUsage } from "./usage.js";
 import { activity, documents } from "./inspect.js";
 import { ended, reconcile, tasks } from "./lifecycle.js";
@@ -52,7 +53,7 @@ export class Service {
       skills: Object.fromEntries(skills.map((s) => [s.name, readFileSync(s.filePath, "utf8")])) };
   }
 
-  async turn(dir: string, role: SessionConfig["role"], agent: Agent, prompt: string, skills: Record<string, string>, attempt?: number) {
+  async turn(dir: string, role: Exclude<SessionConfig["role"], "generator">, agent: Agent, prompt: string, skills: Record<string, string>, attempt?: number) {
     const session = await openSession(this.pi, this.runtime, {
       ...agent, role, root: this.root, taskDir: dir, agent: agent.id,
       skills: agent.skills.map((s) => skills[s]),
@@ -266,6 +267,15 @@ export class Service {
       const run = this.active.get(task.id)?.run;
       return { ...task, status: run?.paused && !ended(run) ? (run.attempts.some((a) => a.state === "active") ? "pausing" : "paused") : run?.status ?? task.status };
     });
+    if (cmd.action === "generate") {
+      return generate(cmd, readLibrary(), await this.resources(), async (provider, model, skills, prompt) => {
+        const session = await openSession(this.pi, this.runtime, {
+          root: this.root, role: "generator", agent: "generator", provider, model, effort: "off", tools: [], skills,
+        });
+        try { return await runTurn(session, prompt, () => {}); }
+        finally { session.dispose(); }
+      });
+    }
     if (cmd.action === "saveDefinition") {
       const kind = z.enum(["agents", "jobs", "types", "workflows"]).parse(cmd.kind);
       changeDefinition(kind, z.string().parse(cmd.id), cmd.value, z.string().optional().parse(cmd.previous));
@@ -279,7 +289,7 @@ export class Service {
       const versions = Object.fromEntries(Object.entries(lib).map(([kind, values]) => [kind,
         Object.fromEntries(values.map((item: { id: string }) => [item.id, revision(item)]))]));
       const errors = Object.fromEntries(lib.workflows.map((w) => [w.id, validate(w, lib, resources)]));
-      return { ...lib, manualRoutes: true, versions, errors, resources: { ...resources, skills: Object.keys(resources.skills) } };
+      return { ...lib, manualRoutes: true, generation: true, versions, errors, resources: { ...resources, skills: Object.keys(resources.skills) } };
     }
     if (cmd.action === "settings") {
       const prefs = settingsSchema.parse(cmd.settings);

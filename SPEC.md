@@ -113,6 +113,8 @@ Visual references supplied locally: `~/Downloads/Sinan-pi app screens.html` (Hom
 | Agents | Create and edit agents using Pi's available models, effort levels, skills and tools. Allow optional human-readable descriptions. |
 | Settings | Manage project defaults, selector agent and unattended permissions. |
 
+On Workflows, Jobs and Agents, offer prompt-based draft generation using a Pi model selected in the dialog. Ship a Pi skill for each definition kind. Generation runs only after explicit submission, without workspace tools, and does not save or run its output. Validate model output and reject conflicts. Reuse library entries; when necessary, propose missing workflow agents and jobs as separate editable drafts. Require explicit review and save for each definition before saving the workflow.
+
 Show where reusable definitions are used and block deletion while referenced by workflows. Permit incomplete workflow drafts. Validate in the editor and again at launch. Identify missing assignments, unavailable definitions or skills, disconnected jobs, unconnected outcomes, illegal cycles and impossible joins where detectable. Exclude invalid workflows from execution and automatic selection.
 
 Show local project usage by actual agent, including the orchestrator, for week, month and year views. Use recorded Pi usage for run totals and charts. Display unavailable pricing as unknown, not zero.

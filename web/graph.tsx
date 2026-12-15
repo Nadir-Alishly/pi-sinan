@@ -5,7 +5,7 @@ import { Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodes
   useViewportStore, type Connection, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { Edge, Job, JobType, Placement, Workflow } from "../src/definitions.js";
-import { grid, snap, type Point } from "../src/geometry.js";
+import { grid, newPosition, snap, type Point } from "../src/geometry.js";
 import { general } from "../src/job-types.js";
 import type { Run } from "../src/engine.js";
 import { command } from "./api";
@@ -140,8 +140,7 @@ export function GraphEditor({ flow, data, set, children }: {
     while (flow.nodes.some((n) => n.id === `${kind}-${index}`)) index++;
     const id = `${kind}-${index}`;
     const next: Placement = kind === "decision" ? { id, kind, prompt: "Approve?", choices: ["approve", "revise"] } : { id, kind };
-    const { x, y } = position(next, flow.nodes.length);
-    update({ nodes: [...flow.nodes, { ...next, x: snap(x), y: snap(y) }] }); select(id);
+    update({ nodes: [...flow.nodes, { ...next, ...newPosition(flow.nodes.length) }] }); select(id);
   }
   const targets = flow.nodes.filter((n) => n.kind !== "start");
   const current = node && position(node, flow.nodes.indexOf(node));

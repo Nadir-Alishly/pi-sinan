@@ -1,5 +1,6 @@
 export const grid = 18;
 export const snap = (value: number) => Math.round(value / grid) * grid;
+export const newPosition = (i: number) => ({ x: snap((i % 3) * 285), y: snap(Math.floor(i / 3) * 200) });
 export type Point = { x: number; y: number };
 export type Rect = Point & { width: number; height: number };
 

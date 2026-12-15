@@ -11,9 +11,11 @@
     "node": ">=22.19.0"
   },
   "files": [
-    "dist"
+    "dist",
+    "skills"
   ],
   "pi": {
+    "skills": ["./skills"],
     "extensions": [
       "./dist/extension.js"
     ]

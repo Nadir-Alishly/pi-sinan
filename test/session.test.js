@@ -59,5 +59,14 @@ test("real Pi sessions retain only the assigned role's context and tools", async
       if (change.role === "selector") assert.deepEqual(reopened.getActiveToolNames(), []);
     } finally { reopened.dispose(); }
   }
+  for (let i = 0; i < 2; i++) {
+    const generator = await openSession(pi, runtime, { ...config, role: "generator" });
+    try {
+      assert.deepEqual(generator.getActiveToolNames(), []);
+      assert.match(generator.systemPrompt, /Fixture skill/);
+      assert.equal(generator.getLastAssistantText(), undefined);
+      await runTurn(generator, "Draft an agent", () => {});
+    } finally { generator.dispose(); }
+  }
   await assert.rejects(openSession(pi, runtime, { ...config, tools: ["unavailable"] }));
 });

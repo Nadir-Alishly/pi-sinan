@@ -58,6 +58,11 @@ test("the tarball loads in Pi without local SDK peers and leaves a working runne
     return result;
   };
   assert.equal((await send("choices")).workflows[0].id, "starter");
+  const draft = { id: "inspect", name: "Inspect", skill: "Verify the evidence", outcomes: ["verified"] };
+  replies.unshift(draft);
+  const generated = await send("generate", { kind: "jobs", provider: "fixture", model: "local", prompt: "Draft a verification job" });
+  assert.equal(generated.jobs[0].skill, draft.skill);
+  assert.ok(!(await send("library")).jobs.some((j) => j.id === draft.id));
   await send("settings", { settings: { workflow: "starter" } });
   const task = await send("create", { request: { text: "Check an offline example" } });
   assert.equal(task.status, "confirm", task.selection.reason);
