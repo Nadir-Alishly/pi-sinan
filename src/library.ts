@@ -109,13 +109,13 @@ export function installStarter(model: Resources["models"][number]) {
       { id: "start", kind: "start" },
       ...jobs.map(([key], i) => ({ id: key, kind: "job", job: key, agent: ["planner", "builder", "reviewer"][i] })),
       { id: "approve", kind: "decision", prompt: "Accept the reviewed changes?", choices: ["accept", "revise", "reject"] },
-      { id: "done", kind: "success" }, { id: "failed", kind: "failure" },
+      { id: "done", kind: "end" },
     ],
     edges: [
       ["start", "start", "plan"], ["plan", "planned", "build"], ["build", "ready", "review"],
       ["review", "approved", "approve"], ["review", "changes_requested", "build"],
-      ["approve", "accept", "done"], ["approve", "revise", "build"], ["approve", "reject", "failed"],
-    ].map(([from, outcome, to]) => ({ id: `${from}-${to}`, from, outcome, to, return: to === "build" && from !== "plan" })),
+      ["approve", "accept", "done"], ["approve", "revise", "build"], ["approve", "reject", "done"],
+    ].map(([from, outcome, to]) => ({ id: outcome === "reject" ? "approve-reject" : `${from}-${to}`, from, outcome, to, return: to === "build" && from !== "plan" })),
   });
   atomicWrite(marker, "1\n");
 }

@@ -44,12 +44,14 @@ export function placement(run: Run, attempt: Attempt) {
   return node;
 }
 
+const completed = (node: Placement) => node.kind === "end" || node.kind === "success";
+
 function enqueue(run: Run, node: Placement, inputs: number[]) {
   const attempt: Attempt = {
     id: run.attempts.length + 1, node: node.id, inputs,
     state: node.kind === "decision" ? "question" : "queued",
   };
-  if (node.kind === "start" || node.kind === "success" || node.kind === "failure") {
+  if (node.kind === "start" || completed(node) || node.kind === "failure") {
     attempt.state = "done";
     attempt.result = { outcome: node.kind, summary: node.kind };
   }
@@ -74,7 +76,7 @@ export function refresh(run: Run) {
         if (source?.state === "done" && source.result?.outcome === e.outcome) inputs.add(source.id);
       }
       if (!inputs.size) continue;
-      if (inputs.size === parents.size || n.kind === "success" || n.kind === "failure") {
+      if (inputs.size === parents.size || completed(n) || n.kind === "failure") {
         current.set(n.id, enqueue(run, n, [...inputs]));
       } else blocked.push(n.id);
     }
@@ -91,7 +93,7 @@ export function refresh(run: Run) {
   }
   else if (active || attempts.some((a) => !a.stale && a.state === "queued")) run.status = "running";
   else if (attempts.some((a) => !a.stale && a.state === "question")) run.status = "waiting";
-  else if (!blocked.length && flow.nodes.some((n) => n.kind === "success" && current.has(n.id))) run.status = "success";
+  else if (!blocked.length && flow.nodes.some((n) => completed(n) && current.has(n.id))) run.status = "success";
   else {
     run.status = "blocked";
     run.reason = blocked.length ? `Missing input for: ${blocked.join(", ")}` : "No route to an ending";

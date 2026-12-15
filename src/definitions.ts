@@ -16,7 +16,7 @@ const placement = z.discriminatedUnion("kind", [
   node.extend({ kind: z.literal("start") }),
   node.extend({ kind: z.literal("job"), job: id.optional(), agent: id.optional() }),
   node.extend({ kind: z.literal("decision"), prompt: z.string(), choices: unique, unattended: label.optional() }),
-  node.extend({ kind: z.enum(["success", "failure"]) }),
+  node.extend({ kind: z.enum(["end", "success", "failure"]) }),
 ]);
 const edge = z.object({
   id, from: id, to: id, outcome: label, return: z.boolean().optional(),
@@ -66,7 +66,7 @@ export function validate(w: Workflow, lib: Library, available: Resources) {
   if (nodes.size !== w.nodes.length) errors.add("Duplicate placement ID");
   if (new Set(w.edges.map((e) => e.id)).size !== w.edges.length) errors.add("Duplicate connection ID");
   if (starts.length !== 1) errors.add("Use exactly one Start");
-  if (!w.nodes.some((n) => n.kind === "success" || n.kind === "failure")) errors.add("Add an ending");
+  if (!w.nodes.some((n) => ["end", "success", "failure"].includes(n.kind))) errors.add("Add an End");
   if (!w.orchestrator) errors.add("Assign an orchestrator");
   for (const key of assigned(w).agents) {
     const a = lib.agents.find((item) => item.id === key);

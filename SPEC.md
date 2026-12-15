@@ -43,8 +43,8 @@ Both Pi and the dashboard support creating, monitoring, pausing, resuming and ca
 
 - A completing worker selects exactly one declared outcome. Sinan follows **every** connection for that outcome. Independent destinations may run concurrently when agents and workspace access are available.
 - A normal join waits for a current result from **every distinct normal predecessor**, not every wire. Multiple outcomes from the same predecessor are alternatives. A branch not taken does not waive another predecessor's contribution. Model optional work with an explicit result such as `docs_not_needed`.
-- Each outcome and Decision choice must lead somewhere. Use explicit endings such as Success and Failure. No missing route, stalled join or empty queue counts as success. Pause and explain a blocked run if no valid progress is possible.
-- A successful branch does not finish a task while required work remains. At an explicit Failure, stop dispatching new jobs for that task, let active jobs finish, retain their results and mark the task failed. Declared Failure is not a recovery incident.
+- Each outcome and Decision choice must lead somewhere. Use End for completion, including negative outcomes. The editor offers no separate success or failure node. No missing route, stalled join or empty queue counts as success. Pause and explain a blocked run if no valid progress is possible.
+- A successful branch does not finish a task while required work remains. Older Success nodes count as End. At a legacy explicit Failure, stop dispatching new jobs for that task, let active jobs finish, retain their results and mark the task failed. Declared Failure is not a recovery incident.
 - A **Decision** is a human checkpoint, not an agent job. Show the incoming work and named choices. Record the selected route and optional note. Only the user chooses, except for an explicitly configured unattended route in Persistent mode.
 - Start, Decisions and endings use built-in records rather than cross-agent handoffs. Decisions forward references to incoming work and the decision record. Endings record the final result.
 
@@ -128,5 +128,5 @@ Show local project usage by actual agent, including the orchestrator, for week, 
 7. **Authority:** Exercise an unexpected failure in all three modes. Verify the attempt limits, user approval rules, recorded task-local deviations, unattended tool ceiling and Decision behavior with and without an automatic route.
 8. **Concurrency:** Two read-only agents can work concurrently. A shell-capable agent in another task waits for both. A suspended clarification releases workspace access, retains the session and rechecks state on resume.
 9. **Continuity:** Close Pi and the browser during a run. Reconnect, answer a pending question and inspect the same attempt. After an interrupted write, verify reconciliation happens before any retry.
-10. **Stopping:** Pause, cancel and explicit Failure exhibit their distinct dispatch and termination behavior. History remains visible and no automatic rollback occurs.
+10. **Stopping:** Pause, cancel and legacy explicit Failure exhibit their distinct dispatch and termination behavior. History remains visible and no automatic rollback occurs.
 11. **Inspection:** From the dashboard, trace a final result to its attempts, files, decisions and recovery events. Confirm unavailable prices are not represented as free work.

@@ -113,7 +113,8 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   const axis = (name) => page.getByRole("spinbutton", { name, exact: true });
   await page.getByRole("button", { name: "Add job" }).click();
   assert.equal(await axis("x").inputValue(), "288");
-  for (const kind of ["decision", "success", "failure"]) {
+  assert.equal(await page.getByRole("button", { name: /^Add (success|failure)$/i }).count(), 0);
+  for (const kind of ["decision", "end"]) {
     await page.getByRole("button", { name: `Add ${kind}` }).click();
     for (const name of ["x", "y"]) assert.equal(Number(await axis(name).inputValue()) % 18, 0);
   }
@@ -172,6 +173,8 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
     await page.mouse.up();
   };
   assert.match(auto, /Q/);
+  assert.equal(await page.locator('.react-flow__node[data-id="approve"] .source').count(), 3);
+  assert.equal(await page.locator('.react-flow__node-output').count(), 1);
   const corners = page.locator(".wireGrip.bend");
   const count = await corners.count();
   await page.getByRole("button", { name: "Segment 3" }).dblclick();
@@ -207,7 +210,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
     window.badFrames = 0;
     const sample = () => {
       const nodes = [...document.querySelectorAll(".react-flow__node")];
-      if (nodes.length !== 7 || nodes.some((n) => getComputedStyle(n).visibility !== "visible") || document.querySelectorAll(".react-flow__edge").length !== 8) window.badFrames++;
+      if (nodes.length !== 6 || nodes.some((n) => getComputedStyle(n).visibility !== "visible") || document.querySelectorAll(".react-flow__edge").length !== 8) window.badFrames++;
       window.frame = requestAnimationFrame(sample);
     };
     sample();

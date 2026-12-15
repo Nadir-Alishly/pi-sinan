@@ -23,17 +23,17 @@ export interface GraphLibrary {
   types?: JobType[];
 }
 
-function JobCard({ data, isConnectable }: NodeProps<Node<{ label: ReactNode; outputs: string[]; result?: string }>>) {
+function OutputCard({ data, isConnectable }: NodeProps<Node<{ label: ReactNode; outputs: string[]; result?: string }>>) {
   return <>
     <Handle type="target" position={Position.Left} isConnectable={isConnectable}/>
     {data.label}
-    {data.outputs.map((name, i) => <div className="output" key={name}>
+    {data.outputs.map((name, i) => <div className="output" key={i}>
       {data.result === name && "✓ "}{name}
       <Handle id={String(i)} type="source" position={Position.Right} isConnectable={isConnectable} aria-label={`Output: ${name}`}/>
     </div>)}
   </>;
 }
-const nodeTypes = { job: JobCard };
+const nodeTypes = { job: OutputCard, decision: OutputCard };
 
 function FitCanvas({ count }: { count: number }) {
   const { fitView } = useReactFlow();
@@ -61,14 +61,16 @@ export function Graph({ flow, library, run, selected, select, update, connect, w
     const a = run?.attempts.findLast((v) => v.node === n.id && !v.stale);
     const job = n.kind === "job" && library.jobs?.find((j) => j.id === n.job);
     const type = job ? library.types?.find((t) => t.id === job.type) ?? general : undefined;
-    if (job) outputs.set(n.id, job.outcomes);
-    const title = job ? job.name : n.kind === "job" ? n.job ?? "Choose job" : n.kind === "decision" ? n.prompt || "Decision" : n.kind;
+    const ports = job ? job.outcomes : n.kind === "decision" ? n.choices : [];
+    outputs.set(n.id, ports);
+    const title = job ? job.name : n.kind === "job" ? n.job ?? "Choose job" : n.kind === "decision" ? n.prompt || "Decision" :
+      n.kind === "success" ? "End" : n.kind === "failure" ? "Failure (legacy)" : n.kind;
     const state = a?.skipped ? "skipped" : a?.state;
     return { id: n.id, measured: sizes.get(n.id), position: position(n, i), selected: selected === n.id,
       sourcePosition: Position.Right, targetPosition: Position.Left,
-      type: n.kind === "job" && library.jobs ? "job" : n.kind === "start" ? "input" : ["success", "failure"].includes(n.kind) ? "output" : "default",
+      type: n.kind === "decision" || (n.kind === "job" && library.jobs) ? n.kind : n.kind === "start" ? "input" : n.kind === "job" ? "default" : "output",
       style: type && { borderColor: type.color, background: `color-mix(in srgb, ${type.color} 14%, var(--surface))` },
-      data: { outputs: job ? job.outcomes : [], result: a?.result?.outcome, label: <div className="nodeText">
+      data: { outputs: ports, result: a?.result?.outcome, label: <div className="nodeText">
         {type && <small style={{ color: type.color }} title={type.description}>{type.name}</small>}
         <strong>{title}</strong>
         <small>{n.kind === "job" ? (n.agent || "Assign agent") : n.id}</small>
@@ -145,7 +147,7 @@ export function GraphEditor({ flow, data, set, children }: {
   const current = node && position(node, flow.nodes.indexOf(node));
   return <div className="workbench">
     <div className="row tools">
-      {(["start", "job", "decision", "success", "failure"] as const).map((k) => k === "start" && flow.nodes.some((n) => n.kind === "start") ? null :
+      {(["start", "job", "decision", "end"] as const).map((k) => k === "start" && flow.nodes.some((n) => n.kind === "start") ? null :
         <button key={k} type="button" aria-label={`Add ${k}`} onClick={() => add(k)}><Plus/>{k}</button>)}
       <button type="button" className="push" onClick={async () => show({ flow, issues: await command<string[]>("validate", { value: flow }) })}><CheckCheck/>Validate</button>
     </div>

@@ -41,6 +41,21 @@ for (const order of [[2, 3], [3, 2]]) {
   });
 }
 
+test("End completes only after required work, even for a rejected result", () => {
+  const flow = graph();
+  flow.nodes = flow.nodes.filter((n) => n.kind !== "failure");
+  flow.nodes.find((n) => n.id === "success").kind = "end";
+  for (const e of flow.edges) if (e.to === "failure" || e.from === "docs") e.to = "success";
+  const run = begin(flow);
+  dispatch(run, 2);
+  finish(run, 2, { outcome: "fail" });
+  assert.equal(run.status, "running");
+  dispatch(run, 3);
+  finish(run, 3, { outcome: "done" });
+  assert.equal(run.status, "success");
+  assert.equal(run.attempts.at(-1).result.outcome, "end");
+});
+
 test("failure drains active work without dispatching queued jobs", () => {
   for (const active of [true, false]) {
     const run = begin(graph());

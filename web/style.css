@@ -155,11 +155,11 @@ main:has(.studio) > .error { max-height: 16dvh; overflow: auto; flex-shrink: 0; 
 .graph .react-flow__controls svg { fill: currentColor; }
 .graph .react-flow__attribution { background: var(--surface); }
 .graph .react-flow__attribution a { color: var(--secondary); }
-.graph .react-flow__node-job { background: var(--surface); border: 1px solid var(--wire); border-radius: 8px; padding: 0; }
-.graph .react-flow__node-job.selected { box-shadow: 0 0 0 2px var(--text); }
-.react-flow__node-job .nodeText { padding: 9px 12px; }
+.graph :is(.react-flow__node-job, .react-flow__node-decision) { background: var(--surface); border: 1px solid var(--wire); border-radius: 8px; padding: 0; }
+.graph :is(.react-flow__node-job, .react-flow__node-decision).selected { box-shadow: 0 0 0 2px var(--text); }
+:is(.react-flow__node-job, .react-flow__node-decision) .nodeText { padding: 9px 12px; }
 .output { position: relative; border-top: 1px solid #ffffff1f; padding: 5px 14px; text-align: right; overflow-wrap: anywhere; color: var(--secondary); font: 12px/1.4 monospace; }
-.graph .react-flow__node-job .react-flow__handle { background: var(--surface); border: 2px solid var(--secondary); }
+.graph :is(.react-flow__node-job, .react-flow__node-decision) .react-flow__handle { background: var(--surface); border: 2px solid var(--secondary); }
 .nodeText { text-align: left; display: grid; gap: 2px; overflow-wrap: anywhere; }
 .nodeText strong { text-transform: capitalize; }
 .graph .react-flow__handle { width: 11px; height: 11px; }
