@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Pause, Play, Square } from "lucide-react";
 import type { Run, Attempt } from "../src/engine.js";
 import type { Activity } from "../src/inspect.js";
-import { command, modes, type Summary } from "./api";
+import { command, fileNames, modes, type Summary } from "./api";
 import { Graph, type GraphLibrary } from "./graph";
 import type { Usage } from "../src/usage.js";
 import { totals } from "../src/totals.js";
@@ -93,7 +93,7 @@ export function Live({ task, back }: { task: Summary; back: () => void }) {
         <button onClick={() => { if (confirm("Stop workers? Partial changes will remain.")) void control("cancel"); }}><Square/>Abort</button></> :
         <button onClick={async () => { if (confirm("Delete this task and all local history?")) { await control("delete"); back(); } }}>Delete history</button>}
     </div>
-    <small>{task.selection.reason} · {modes[task.mode]} · {task.status} · {task.request.files.join(", ")}</small>
+    <small>{task.selection.reason} · {modes[task.mode]} · {task.status}{task.request.files.length > 0 && ` · ${fileNames(task)}`}</small>
     {run?.reason && <span role="status">{run.reason}</span>}
     {run && <>
       {!terminal && run.heldReturns?.map((h) => <button key={h.target} onClick={() => command("extend", { task: task.id, attempt: h.target })}>Allow one more Return to {run.attempts[h.target - 1].node}</button>)}

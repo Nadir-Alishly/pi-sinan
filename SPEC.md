@@ -29,7 +29,7 @@ The assigned agent always receives the job skill as instructions. It need not li
 
 ## 3. Starting a task
 
-Both Pi and the dashboard support creating, monitoring, pausing, resuming and cancelling tasks, and answering questions. A request consists of free text and optional project-relative file references. Do not upload or snapshot attached files. Flag missing references.
+Both Pi and the dashboard support creating, monitoring, pausing, resuming and cancelling tasks, and answering questions. A request consists of free text and optional files. In Pi and the dashboard accept project-relative, absolute and `~/` paths as references, without copying the originals. For external files require an explicit absolute or `~/` path. Flag missing or unreadable files. The dashboard also supports selecting multiple files from the device, reviewing filenames and removing selections before sending. Copy picked files privately into the task when submitted (up to 32 files totaling 25 MiB). Retain copies with task history. Agents receive references, not inline file contents.
 
 **Workflow selection** and **recovery mode** are separate controls:
 
@@ -105,7 +105,7 @@ Visual references supplied locally: `~/Downloads/Sinan-pi app screens.html` (Hom
 
 | Surface | Required behavior |
 | --- | --- |
-| Home | Project context, task composer, file references, distinct workflow and mode selectors, recent tasks and usage. |
+| Home | Project context, task composer, device file picker and pasted paths, distinct workflow and mode selectors, recent tasks and usage. |
 | Tasks / Live run | Graph and timeline, live status, progress, elapsed time, costs, agent activity and pending questions. Inspect attempts, transcripts, handoffs, summaries, artifacts, Decisions and recovery history. Offer task controls and show final results. |
 | Workflows | Search and filter the global library by actual categories. Create and edit workflows. Distinguish drafts from runnable definitions. |
 | Workflow editor | Visual graph with Start, jobs, Decisions, endings, labeled outcomes and explicit Returns. Assign agents per placement, select the orchestrator, validate and save. No separate Condition language or agent instruction fields. |

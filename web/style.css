@@ -63,6 +63,15 @@ header { min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--gri
 .choices button > svg:first-child { color: var(--secondary); }
 .choices button.caution > svg { color: inherit; }
 .composer .row { gap: 5px; color: var(--secondary); }
+.composer .attachments, .filePaths { margin: 0 4px 10px; }
+.attachments > span { max-width: 100%; padding-left: 8px; border: 1px solid var(--wire); border-radius: 7px; background: var(--elevated); font-size: 12px; }
+.attachments > span > svg { color: var(--teal); }
+.attachments span span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.attachments button { flex: none; padding: 6px; }
+.filePaths label { font-size: 12px; margin-bottom: 5px; }
+.composerTools > button:not(.picker) { flex-shrink: 0; gap: 5px; font-size: 12px; padding-inline: 6px; }
+.composerTools > button[aria-expanded=true] { background: var(--grid); color: var(--text); }
+@media (min-width: 900px) { .composerTools.wrap { flex-wrap: nowrap; } }
 .primary { background: var(--blue); color: var(--canvas); justify-content: center; font-weight: 600; }
 .primary:hover:not(:disabled) { background: #8db7fc; color: var(--canvas); }
 .content .task { min-height: 46px; color: var(--text); }

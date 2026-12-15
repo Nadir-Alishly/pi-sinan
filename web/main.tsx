@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowUp, Bot, CheckSquare, Folder, House, FileText, PanelLeft, Search, Settings2, Workflow } from "lucide-react";
-import { command, events, modes, type Choices, type Summary } from "./api";
+import { ArrowUp, Bot, CheckSquare, House, FileText, Link2, PanelLeft, Paperclip, Search, Settings2, Workflow, X } from "lucide-react";
+import { command, events, fileNames, modes, type Choices, type Summary } from "./api";
 import type { Task } from "../src/tasks.js";
 import { ModePicker, Projects, WorkflowPicker } from "./picker";
 import { UsageChart } from "./usage";
@@ -33,26 +33,56 @@ function Preferences({ data }: { data: Choices }) {
 
 function Composer({ data, open }: { data: Choices; open: (task: string) => void }) {
   const [text, setText] = useState("");
-  const [files, attach] = useState("");
+  const picker = useRef<HTMLInputElement>(null);
+  const [uploads, pick] = useState<File[]>([]);
+  const [paths, editPaths] = useState("");
   const [show, toggle] = useState(false);
+  const [error, warn] = useState("");
   const [workflow, choose] = useState(data.prefs.workflow ?? "");
   const [mode, setMode] = useState(data.prefs.mode);
   const [pending, setPending] = useState(false);
+  const files = paths.split("\n").map((s) => s.trim()).filter(Boolean);
+  const preview = show ? uploads : [...uploads, ...files];
+  const limits = data.attachmentLimits;
+  const overLimit = limits && (uploads.length > limits.count || uploads.reduce((n, f) => n + f.size, 0) > limits.bytes);
   return <><div className="intro"><h1>What should sinan do?</h1><code>in {data.root}</code></div>
     <form className="composer card" onSubmit={async (e) => {
-      e.preventDefault(); if (pending || !text.trim()) return;
-      setPending(true);
+      e.preventDefault(); if (pending || overLimit || !text.trim()) return;
+      setPending(true); warn("");
       try {
-        const task = await command<Task>("create", { request: { text, files: files.split("\n").map((s) => s.trim()).filter(Boolean), workflow: workflow || undefined, mode } });
+        const task = await command<Task>("create", { request: { text, files, workflow: workflow || undefined, mode } }, uploads);
         open(task.id);
-      } finally { setPending(false); }
+      } catch (err) { warn(err instanceof Error ? err.message : String(err)); }
+      finally { setPending(false); }
     }}>
-      <textarea aria-label="Describe the task" rows={3} placeholder="Describe the task. Choose a workflow and mode." required value={text} onChange={(e) => setText(e.target.value)} />
-      {show && <textarea aria-label="Project files" placeholder="Project-relative file paths, one per line" value={files} onChange={(e) => attach(e.target.value)}/>}
-      <div className="row wrap"><button type="button" aria-label="Attach files from the project" onClick={() => toggle(!show)}><Folder/>{files && files.split("\n").length}</button>
+      <textarea aria-label="Describe the task" rows={3} placeholder="Describe the task. Choose a workflow and mode." required disabled={pending} value={text} onChange={(e) => setText(e.target.value)} />
+      <input ref={picker} type="file" multiple hidden onChange={(e) => {
+        const added = Array.from(e.target.files ?? []);
+        pick((current) => [...current, ...added]); warn(""); e.target.value = "";
+      }}/>
+      {preview.length > 0 && <div className="row wrap attachments">{preview.map((file, i) => {
+        const path = typeof file === "string";
+        const name = path ? file : file.name;
+        return <span className="row" key={i}>{path ? <Link2/> : <FileText/>}<span title={name}>{name}</span>
+          <button type="button" aria-label={`Remove ${name}`} disabled={pending} onClick={() => {
+            if (path) editPaths(files.filter((_, index) => index !== i - uploads.length).join("\n"));
+            else pick(uploads.filter((_, index) => index !== i));
+            warn("");
+          }}><X/></button></span>;
+      })}</div>}
+      {show && <div className="filePaths"><label htmlFor="task-files">File paths</label>
+        <textarea id="task-files" autoFocus rows={2} disabled={pending} value={paths}
+          placeholder={limits ? "One per line: docs/brief.md, /absolute/path or ~/Downloads/file" : "Project-relative paths, one per line"}
+          onChange={(e) => { editPaths(e.target.value); warn(""); }}/></div>}
+      {!limits && <p role="status">After active tasks finish, restart the runner to attach files from your device or use external paths.</p>}
+      {overLimit && <p role="alert" className="error">Choose up to {limits.count} files totaling {limits.bytes / 1024 ** 2} MiB. Remove files to continue.</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+      <div className="row wrap composerTools">
+        <button type="button" disabled={pending || !limits} title="Choose files from your device to copy into this task" onClick={() => picker.current?.click()}><Paperclip/>Attach files</button>
+        <button type="button" disabled={pending} aria-expanded={show} title="Reference files by their paths without copying them" onClick={() => toggle(!show)}><Link2/>File paths</button>
         <WorkflowPicker data={data} value={workflow} onChange={choose}/>
         <ModePicker value={mode} onChange={setMode}/>
-        <button className="primary push" disabled={pending || !text.trim()} aria-label="Start task"><ArrowUp/></button>
+        <button className="primary push" disabled={pending || overLimit || !text.trim()} aria-label="Start task"><ArrowUp/></button>
       </div>
     </form></>;
 }
@@ -65,6 +95,7 @@ function Selection({ task, data }: { task: Summary; data: Choices }) {
   const [value, set] = useState("");
   const confirm = task.status === "confirm";
   return <section className="stack card"><h2>{task.request.text}</h2><p>{task.selection.reason} · {modes[task.mode]} · {task.status}</p>
+    {task.request.files.length > 0 && <small>Files: {fileNames(task)}</small>}
     {confirm && <><h3>Confirm starter models and tools</h3>{data.agents.map((a) => <div key={a.id}>{a.name} · {a.provider}/{a.model} · {a.tools.join(", ")}</div>)}</>}
     {task.status === "choose" && <WorkflowPicker data={data} value={value} onChange={set} manual/>}
     {(confirm || task.status === "choose") && <button disabled={!confirm && !value} className="primary" onClick={() => command("select", { task: task.id, answer: confirm ? task.confirmation : value })}>{confirm ? "Confirm and start" : "Select workflow"}</button>}

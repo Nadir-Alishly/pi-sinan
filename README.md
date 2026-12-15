@@ -27,7 +27,7 @@ For a persistent local install, run `pi install /absolute/path/to/pi-sinan` afte
 | --- | --- |
 | `/sinan` | Open the current project's dashboard, offering initialization if needed. |
 | `/sinan init` | Initialize here, preserving existing settings and user definitions. |
-| `/sinan new` | Enter a task, workflow, mode and optional project-relative file references. |
+| `/sinan new` | Enter a task, workflow, mode and optional file paths, including external files. |
 | `/sinan new <request>` | Use project defaults; ask for a workflow if none is configured. |
 | `/sinan status [task-id]` | List tasks or inspect one. |
 | `/sinan answer [task-id]` | Resolve a pending choice, clarification, recovery request or Decision. |
@@ -39,6 +39,13 @@ For a persistent local install, run `pi install /absolute/path/to/pi-sinan` afte
 Select the project name in the dashboard sidebar to switch to another project registered by `/sinan init` or opened from Pi. The new dashboard opens in the same tab. This does not change Pi’s working directory, transfer tasks or stop a runner. Older projects appear once opened with this version. The private list is in `~/.sinan/projects.jsonl`.
 
 For controls without a task ID, select a task from Pi's list. With multiple projects, launch Pi from the correct directory. The nearest initialized parent is used for normal commands.
+
+## Attach files to a task
+
+- **Home → Attach files** opens the device picker. Select one or more files (up to 32 files totaling 25 MiB). Remove unwanted files with **×** before sending. When you start the task, Sinan saves private copies under `.sinan/tasks/<id>/attachments/`. The copies survive restarts and are removed with task history, not on cancellation.
+- **File paths** accepts one path per line. In Pi, use `/sinan new` and enter comma-separated paths. Use project-relative paths such as `docs/brief.md`, or explicit absolute or `~/` paths for files outside the project. Paths refer to the originals on the runner’s machine; keep those files available. For paths containing commas, use the dashboard.
+
+Workers receive file references through the task request. They need appropriate tools to read the files. Only attach files you’re willing to share with the assigned agents and their model providers. Use the picker if you don’t want to give agents the path to the original.
 
 ## Generate a draft with AI
 
@@ -71,7 +78,7 @@ The fourth distinct Return to one placement requires user intervention in all mo
 ## Storage and operation
 
 - `~/.sinan/{agents,jobs,types,workflows}/`: global JSON definitions; job instructions are Markdown files next to their job definitions. Changes apply to future tasks in **all projects**.
-- `<project>/.sinan/settings.json`: project defaults, selector and recovery permissions. `<project>/.sinan/tasks/<id>/`: request, snapshot, execution state, Pi sessions, activity, attempt records and handoffs. Attached files are references, not frozen copies. Task history remains until explicitly deleted.
+- `<project>/.sinan/settings.json`: project defaults, selector and recovery permissions. `<project>/.sinan/tasks/<id>/`: request, snapshot, execution state, Pi sessions, activity, attempt records and handoffs. Picked files are private copies; pasted paths are references. Task history remains until explicitly deleted.
 - `<project>/.sinan/runner.json`: local runner connection details. Keep this file and dashboard links private. The dashboard binds to loopback. A nested ignore rule excludes new local records from Git; it cannot untrack files already committed. Transcripts and tool outputs may contain sensitive project data.
 - One runner coordinates each canonical project directory. Read-only workers can run together. Shell, write and unknown tools require exclusive access. This is scheduling, **not a sandbox**. External programs, separate checkouts and other editors are not coordinated. Sinan does not create branches, switch workspaces or roll back changes.
 - Costs use recorded Pi usage. When pricing cannot be established, the dashboard shows **Cost unavailable** and charts tokens instead of estimating a price.

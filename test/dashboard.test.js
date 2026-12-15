@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { scriptedProvider } from "./provider.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,21 +35,61 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   await page.keyboard.press("Control+k");
   await page.waitForFunction(() => document.activeElement.getAttribute("aria-label") === "Quick actions");
   await page.getByLabel("Describe the task").fill("Check the canopy");
+  const external = join(home, "brief with spaces.md");
+  writeFileSync(external, "original");
+  const chooseFiles = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files" }).click();
+  const picker = await chooseFiles;
+  assert.ok(picker.isMultiple());
+  await picker.setFiles([
+    { name: "sample.txt", mimeType: "text/plain", buffer: Buffer.from("device copy") },
+    { name: "remove.txt", mimeType: "text/plain", buffer: Buffer.from("remove") },
+    { name: "diagram.png", mimeType: "image/png", buffer: Buffer.from([0, 1, 250]) },
+  ]);
+  await page.getByRole("button", { name: "Remove remove.txt" }).click();
+  await page.getByRole("button", { name: "File paths" }).click();
+  const paths = page.getByLabel("File paths", { exact: true });
+  await paths.fill(`${external}\nmissing.md`);
+  await page.getByLabel("Start task").click();
+  await page.getByRole("alert").filter({ hasText: /not found.*missing.md/ }).waitFor();
+  const longPath = `~/Downloads/${"long".repeat(30)}.txt`;
+  await paths.fill(`${external}\n${longPath}`);
+  await page.getByRole("button", { name: "File paths" }).click();
+  await page.setViewportSize({ width: 375, height: 740 });
+  assert.ok(await page.evaluate(() => document.querySelector("main").scrollWidth <= innerWidth));
+  await page.getByRole("button", { name: `Remove ${longPath}` }).click();
+  await page.setViewportSize({ width: 1320, height: 850 });
+  await page.getByRole("button", { name: `Remove ${external}` }).waitFor();
+  if (process.env.SINAN_SCREEN) await page.screenshot({ path: `${process.env.SINAN_SCREEN}.files.png` });
   await page.getByLabel("Start task").click();
   await page.getByRole("heading", { name: "Check the canopy" }).waitFor();
+  await page.getByText(`Files: ${external}, sample.txt, diagram.png`, { exact: true }).waitFor();
   let status;
   const send = async (cmd) => {
     const res = await fetch(`${runner.origin}/command`, { method: "POST", headers: { Authorization: `Bearer ${runner.token}` }, body: JSON.stringify(cmd) });
     assert.ok(res.ok);
     return res.json();
   };
+  const [created] = await send({ action: "list" });
+  const [reference, textCopy, imageCopy] = created.request.files;
+  assert.equal(reference, external);
+  assert.equal(created.request.files.length, 3);
+  assert.equal(readFileSync(join(root, textCopy), "utf8"), "device copy");
+  assert.deepEqual(readFileSync(join(root, imageCopy)), Buffer.from([0, 1, 250]));
   await taskCommand("status", { notify: (value) => { status = value; } }, send);
   assert.match(status, /choose Check the canopy/);
   await page.reload();
   await page.getByText("Check the canopy", { exact: true }).first().waitFor();
   // A detached runner can still serve the pre-types catalog to the updated dashboard.
   const legacy = async (route) => {
-    if (route.request().postDataJSON().action !== "library") return route.continue();
+    const { action } = route.request().postDataJSON();
+    if (action === "choices") {
+      const response = await route.fetch();
+      const json = await response.json();
+      delete json.attachmentLimits;
+      return route.fulfill({ response, json });
+    }
+    if (action !== "library") return route.continue();
     const response = await route.fetch();
     const json = await response.json();
     delete json.types;
@@ -61,6 +101,9 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
     await route.fulfill({ response, json });
   };
   await page.route("**/command", legacy);
+  await page.reload();
+  assert.ok(await page.getByRole("button", { name: "Attach files" }).isDisabled());
+  await page.getByText(/restart the runner.*device/i).waitFor();
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
   assert.ok(await page.getByRole("button", { name: "New job", exact: true }).isDisabled());
   assert.ok(await page.getByRole("button", { name: "Generate with AI" }).isDisabled());
