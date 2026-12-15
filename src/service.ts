@@ -28,7 +28,7 @@ type SDK = Awaited<ReturnType<typeof loadSdk>>;
 export class Service {
   readonly active = new Map<string, Execution>();
   readonly sessions = new Map<string, AgentSession>();
-  constructor(readonly root: string, readonly pi: SDK, readonly runtime: ModelRuntime, readonly notify: () => void) {}
+  constructor(readonly root: string, readonly pi: SDK, readonly runtime: ModelRuntime, readonly notify: () => void, readonly providerWarning?: string) {}
 
   restore() {
     for (const task of tasks(this.root)) {
@@ -289,7 +289,7 @@ export class Service {
       const versions = Object.fromEntries(Object.entries(lib).map(([kind, values]) => [kind,
         Object.fromEntries(values.map((item: { id: string }) => [item.id, revision(item)]))]));
       const errors = Object.fromEntries(lib.workflows.map((w) => [w.id, validate(w, lib, resources)]));
-      return { ...lib, manualRoutes: true, generation: true, versions, errors, resources: { ...resources, skills: Object.keys(resources.skills) } };
+      return { ...lib, providerWarning: this.providerWarning, manualRoutes: true, generation: true, versions, errors, resources: { ...resources, skills: Object.keys(resources.skills) } };
     }
     if (cmd.action === "settings") {
       const prefs = settingsSchema.parse(cmd.settings);

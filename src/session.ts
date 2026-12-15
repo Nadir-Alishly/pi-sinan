@@ -1,5 +1,5 @@
 import type { AgentSession, AgentSessionEvent, CreateAgentSessionOptions, ModelRuntime, ResourceLoader } from "@earendil-works/pi-coding-agent";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -8,6 +8,31 @@ export async function loadSdk(packageDir: string): Promise<typeof import("@earen
   const manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
   if (manifest.name !== "@earendil-works/pi-coding-agent") throw new Error("Invalid Pi installation");
   return import(pathToFileURL(join(packageDir, manifest.exports["."].import)).href);
+}
+
+export async function runnerModels(pi: Awaited<ReturnType<typeof loadSdk>>, root: string) {
+  const runtime = await pi.ModelRuntime.create();
+  const agentDir = pi.getAgentDir();
+  const settings = pi.SettingsManager.create(root, agentDir, { projectTrusted: false }).getGlobalSettings();
+  const bridge = settings.packages?.find((entry) => /^npm:pi-claude-bridge(?:@[^/]+)?$/.test(typeof entry === "string" ? entry : entry.source));
+  if (!bridge || (typeof bridge !== "string" && bridge.extensions?.length === 0)) return { runtime };
+  const folder = join(agentDir, "npm/node_modules/pi-claude-bridge");
+  const warning = "Claude Bridge failed to load. Check the global Pi package pi-claude-bridge and restart the Sinan runner.";
+  if (!existsSync(join(folder, "package.json"))) return { runtime, warning };
+  try {
+    // Load just the trusted global bridge factory. Do not activate project extensions, tools or commands.
+    const loader = new pi.DefaultResourceLoader({
+      cwd: root, agentDir, settingsManager: pi.SettingsManager.inMemory({}, { projectTrusted: false }),
+      noExtensions: true, noContextFiles: true, noSkills: true, noThemes: true, noPromptTemplates: true,
+      additionalExtensionPaths: [folder],
+    });
+    await loader.reload();
+    const result = loader.getExtensions();
+    const provider = result.runtime.pendingProviderRegistrations.find((p) => p.name === "claude-bridge");
+    if (result.errors.length || !provider) return { runtime, warning };
+    runtime.registerProvider(provider.name, provider.config);
+    return { runtime };
+  } catch { return { runtime, warning }; }
 }
 
 export type SessionConfig = ({ role: "generator" } | { role: "worker" | "supervisor" | "selector"; taskDir: string }) & {

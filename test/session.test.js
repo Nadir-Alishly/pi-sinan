@@ -1,11 +1,38 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { getPackageDir } from "@earendil-works/pi-coding-agent";
-import { loadSdk, openSession, runTurn } from "../dist/session.js";
+import { loadSdk, openSession, runnerModels, runTurn } from "../dist/session.js";
+
+test("the runner loads only the enabled global Claude Bridge provider alongside SDK models", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "sinan-bridge-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const pi = await loadSdk(getPackageDir());
+  const dir = join(root, "pi"), bridge = join(dir, "npm/node_modules/pi-claude-bridge");
+  const original = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = dir;
+  t.after(() => { if (original) process.env.PI_CODING_AGENT_DIR = original; else delete process.env.PI_CODING_AGENT_DIR; });
+  mkdirSync(bridge, { recursive: true });
+  const settings = join(dir, "settings.json");
+  writeFileSync(settings, JSON.stringify({ packages: ["npm:pi-claude-bridge"] }));
+  assert.match((await runnerModels(pi, root)).warning, /Claude Bridge/);
+  writeFileSync(join(bridge, "package.json"), JSON.stringify({ name: "pi-claude-bridge", pi: { extensions: ["./index.ts"] } }));
+  writeFileSync(join(bridge, "index.ts"), `export default (pi) => {
+    const cfg = { api: "openai-completions", baseUrl: "http://127.0.0.1:1", apiKey: "fixture", models: [{ id: "opus", name: "Opus", reasoning: true, input: ["text"], contextWindow: 32000, maxTokens: 2048, cost: {input:0,output:0,cacheRead:0,cacheWrite:0} }] };
+    pi.registerProvider("claude-bridge", cfg); pi.registerProvider("other", cfg);
+  }`);
+  mkdirSync(join(root, ".pi/extensions"), { recursive: true });
+  writeFileSync(join(root, ".pi/extensions/other.ts"), `export default () => { throw new Error("untrusted"); }`);
+  const { runtime, warning } = await runnerModels(pi, root);
+  assert.equal(warning, undefined);
+  assert.ok((await runtime.getAvailable()).some((m) => m.provider === "claude-bridge" && m.id === "opus"));
+  assert.equal(runtime.getModel("other", "opus"), undefined);
+  writeFileSync(settings, "{}");
+  assert.equal((await runnerModels(pi, root)).runtime.getModel("claude-bridge", "opus"), undefined);
+});
 
 test("an intermediate agent_end cannot complete a turn", async () => {
   let emit;

@@ -17,7 +17,7 @@ pi -e /absolute/path/to/pi-sinan
 For a persistent local install, run `pi install /absolute/path/to/pi-sinan` after building, then restart Pi or run `/reload`. Rebuild after changing the checkout. `npm pack` builds a tarball with the compiled extension, runner and local web assets. A raw clone without `dist/` is not a ready-to-load package.
 
 1. Choose a configured Pi model, then run `/sinan init` in the **project** directory. Git is optional. Initialization creates private task storage and installs the editable global starter once.
-2. Run `/sinan` to open the dashboard. If needed, configure agents and available models in **Agents**. The runner uses the Pi SDK's configured providers, not arbitrary extensions from your foreground Pi session.
+2. Run `/sinan` to open the dashboard. If needed, configure agents and available models in **Agents**. The runner lists all chat models available through Pi’s configured SDK providers. It also loads the provider from the globally enabled `npm:pi-claude-bridge` package when installed. Its provider code runs in the detached runner; unrelated foreground and project extensions are not loaded. Restart the runner after provider changes.
 3. Choose **Plan, build and review** in Home or make it the default under Settings. Enter a small task in a disposable folder, for example “Write a README explaining the files in this directory.” Confirm the starter models and tools before it runs.
 4. Inspect the graph, timeline and handoffs under **Tasks**. Respond at the Decision. A rejection or cancellation does **not** undo edits.
 

@@ -5,7 +5,7 @@ import { Service } from "./service.js";
 import { join } from "node:path";
 import { connect } from "./client.js";
 import { findProject, knownProjects, projectPort } from "./project.js";
-import { loadSdk } from "./session.js";
+import { loadSdk, runnerModels } from "./session.js";
 
 const root = realpathSync(process.cwd());
 if (findProject(root) !== root) throw new Error("Not a Sinan project");
@@ -53,8 +53,8 @@ const server = createServer(async (req, res) => {
         body += chunk;
         if (body.length > 1_000_000) throw new Error("Command too large");
       }
-      service ??= pi.ModelRuntime.create().then((runtime) => {
-        const service = new Service(root, pi, runtime, notify);
+      service ??= runnerModels(pi, root).then(({ runtime, warning }) => {
+        const service = new Service(root, pi, runtime, notify, warning);
         service.restore();
         return service;
       });
