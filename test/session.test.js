@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { getPackageDir } from "@earendil-works/pi-coding-agent";
-import { loadSdk, openSession, runnerModels, runTurn } from "../dist/session.js";
+import { loadSdk, openSession, responseFailure, runnerModels, runTurn } from "../dist/session.js";
+import * as inspect from "../dist/inspect.js";
 
 test("the runner collects enabled global Pi providers, not disabled or project extensions", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "sinan-bridge-"));
@@ -49,7 +50,38 @@ test("an intermediate agent_end cannot complete a turn", async () => {
       emit({ type: "agent_end" });
     },
   };
-  await assert.rejects(runTurn(session, "job", () => {}), /settled/);
+  await assert.rejects(runTurn(session, "job", () => {}), /before confirming/);
+});
+
+test("a provider error explains what to do on new turns and saved incidents without revealing raw errors", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sinan-error-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const failure = { type: "message_end", message: { role: "assistant", content: [], stopReason: "error",
+    errorMessage: "The ChatGPT user has reached their Subscription Sharing usage limit. private-debug-info" } };
+  let emit;
+  const session = { subscribe(fn) { emit = fn; return () => {}; }, async prompt() {
+    emit(failure); emit({ type: "agent_settled", aborted: false });
+  } };
+  await assert.rejects(runTurn(session, "job", () => {}), /ChatGPT.*usage limit.*reset/i);
+  const file = join(dir, "activity.jsonl");
+  const row = { role: "worker", agent: "artist", attempt: 5, time: 2, event: failure };
+  const log = JSON.stringify(row) + "\n";
+  writeFileSync(file, log);
+  const old = "Error: Pi did not finish with a settled response";
+  const attempt = { id: 5, history: [{ time: 1 }], question: { kind: "incident", text: old } };
+  const run = { attempts: [attempt, { ...attempt, id: 6 }, { ...attempt, history: [{ time: 3 }] }] };
+  const rows = inspect.activity(dir);
+  const view = inspect.inspectedRun(run, rows);
+  assert.match(view.attempts[0].question.text, /ChatGPT.*usage limit.*reset/i);
+  for (const other of view.attempts.slice(1)) assert.doesNotMatch(other.question.text, /usage limit/);
+  assert.doesNotMatch(JSON.stringify({ rows, view }), /private-debug-info/);
+  assert.equal(attempt.question.text, old);
+  assert.equal(readFileSync(file, "utf8"), log);
+  for (const [errorMessage, action] of [["429", /Wait/], ["invalid_api_key", /sign-in/], ["ETIMEDOUT", /connection/],
+    ["insufficient_quota", /quota/], ["context_length_exceeded", /context window/], ["internal", /available in Pi/]]) {
+    assert.match(responseFailure({ stopReason: "error", errorMessage }), action);
+  }
+  assert.equal(responseFailure({ stopReason: "stop" }), undefined);
 });
 
 test("real Pi sessions retain only the assigned role's context and tools", async (t) => {

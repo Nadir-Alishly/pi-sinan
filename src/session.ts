@@ -95,20 +95,40 @@ export async function openSession(pi: Awaited<ReturnType<typeof loadSdk>>, runti
 
 export const reportInstructions = `Finish with a single JSON object: {"outcome":"one named outcome","summary":"brief result","artifacts":[],"handoffs":{"connection-id":"Markdown body"}}. If you must suspend for clarification, return only {"question":"what you need to know"} instead. Supply a body for each required outgoing handoff. Sinan saves the files; do not write handoff paths yourself.`;
 
+export const unfinished = "Pi stopped before confirming the agent’s final response. Check for partial work before retrying.";
+
+// Provider errors can contain credentials or request bodies. Only show recognized causes.
+export function responseFailure({ stopReason, errorMessage = "" }: { stopReason: string; errorMessage?: string }) {
+  if (stopReason === "length") return "The model reached its response length limit. Check partial work and retry with a smaller request.";
+  if (stopReason === "aborted") return "The model request was interrupted. Check for partial work before retrying.";
+  if (stopReason !== "error") return;
+  if (/subscription sharing usage limit/i.test(errorMessage)) {
+    return "You’ve reached ChatGPT’s subscription sharing usage limit. Wait for the limit to reset, then retry this job.";
+  }
+  if (/insufficient_quota|usage limit|quota exceeded|exceeded.*quota/i.test(errorMessage)) return "The provider’s usage limit was reached. Check your quota or wait for it to reset before retrying.";
+  if (/rate.?limit|too many requests|\b429\b/i.test(errorMessage)) return "The provider is limiting requests. Wait a few minutes before retrying.";
+  if (/unauthorized|invalid.?api.?key|authentication|\b401\b/i.test(errorMessage)) return "The provider rejected the credentials. Check your sign-in or API key in Pi before retrying.";
+  if (/context.length|context window|too many tokens/i.test(errorMessage)) return "The request exceeds the model’s context window. Reduce the input or choose an agent with a larger context window.";
+  if (/timed? ?out|ECONN|network error|fetch failed/i.test(errorMessage)) return "The connection to the model provider failed. Check your connection and retry.";
+  return "The model provider returned an error. Check that the model is available in Pi before retrying.";
+}
+
 export async function runTurn(session: AgentSession, prompt: string, observe: (event: AgentSessionEvent) => void) {
   let settled = false;
+  let failure: string | undefined;
   let response: string | undefined;
   const unsubscribe = session.subscribe((event) => {
     if (event.type === "agent_settled") settled = !event.aborted;
     if (event.type === "message_end" && event.message.role === "assistant") {
       const msg = event.message;
+      failure = responseFailure(msg);
       response = msg.stopReason === "stop" ? msg.content.filter((p) => p.type === "text").map((p) => p.text).join("") : undefined;
     }
     observe(event);
   });
   try {
     await session.prompt(prompt, { expandPromptTemplates: false });
-    if (!settled || response === undefined) throw new Error("Pi did not finish with a settled response");
+    if (!settled || response === undefined) throw new Error(failure ?? unfinished);
     return response;
   } finally {
     unsubscribe();

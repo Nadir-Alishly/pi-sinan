@@ -6,7 +6,7 @@ import { agent as agentSchema, modelIssue, validate, workflow, type ResolvedAgen
 import { automatic, proposal, resolveQuestion, unattended, workspaceStamp, type Question } from "./recovery.js";
 import { generate } from "./generate.js";
 import { projectUsage, taskUsage } from "./usage.js";
-import { activity, documents } from "./inspect.js";
+import { activity, documents, inspectedRun } from "./inspect.js";
 import { ended, reconcile, tasks } from "./lifecycle.js";
 import { atomicWrite, changeDefinition, readLibrary, revision } from "./library.js";
 import { begin, extendReturn, finish, loadRun, placement, refresh, saveRun, type Attempt } from "./engine.js";
@@ -218,7 +218,7 @@ export class Service {
       }
       finish(run, attempt.id, storeReport(dir, attempt, report));
     } catch (error) {
-      if (run.status !== "cancelled") this.suspend(work, attempt, { kind: "incident", text: String(error) });
+      if (run.status !== "cancelled") this.suspend(work, attempt, { kind: "incident", text: error instanceof Error ? error.message : String(error) });
     } finally {
       this.persist(work);
       this.pump();
@@ -332,7 +332,8 @@ export class Service {
     const dir = taskPath(this.root, task);
     const { run, snapshot } = this.active.get(task) ?? {};
     const jobs = snapshot?.jobs.map(({ id, name, type, outcomes }) => ({ id, name, type, outcomes }));
-    return { task: JSON.parse(readFileSync(join(dir, "task.json"), "utf8")), run, jobs, types: snapshot?.types,
-      usage: taskUsage(dir), activity: activity(dir), documents: run ? documents(dir, run) : {} };
+    const rows = activity(dir);
+    return { task: JSON.parse(readFileSync(join(dir, "task.json"), "utf8")), run: run && inspectedRun(run, rows), jobs, types: snapshot?.types,
+      usage: taskUsage(dir), activity: rows, documents: run ? documents(dir, run) : {} };
   }
 }
