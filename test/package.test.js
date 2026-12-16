@@ -51,6 +51,15 @@ test("the tarball loads in Pi without local SDK peers and leaves a working runne
   const { projectPort } = await import("../dist/project.js");
   const origin = `http://127.0.0.1:${projectPort(cwd)}`;
   assert.match(await (await fetch(origin)).text(), /<title>Sinan/);
+  for (let i = 1; i <= 7; i++) {
+    const res = await fetch(`${origin}/assets/pattern-${i}.webp`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "image/webp");
+    assert.match(res.headers.get("cache-control"), /max-age=\d+/);
+    const image = Buffer.from(await res.arrayBuffer());
+    assert.equal(image.toString("ascii", 8, 12), "WEBP");
+    assert.ok(image.length < 400 * 1024);
+  }
   const send = async (action, args) => {
     const res = await fetch(`${origin}/command`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ action, ...args }) });
     const result = await res.json();

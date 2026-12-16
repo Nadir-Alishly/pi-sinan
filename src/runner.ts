@@ -49,12 +49,17 @@ const server = createServer(async (req, res) => {
     res.writeHead(403).end();
     return;
   }
-  if (req.method === "GET" && (req.url === "/" || /^\/assets\/[\w.-]+\.(js|css)$/.test(req.url ?? ""))) {
+  if (req.method === "GET" && (req.url === "/" || /^\/assets\/[\w.-]+\.(js|css|webp)$/.test(req.url ?? ""))) {
     const asset = new URL(`./web${req.url === "/" ? "/index.html" : req.url}`, import.meta.url);
     if (!existsSync(asset)) { res.writeHead(404).end(); return; }
     res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
     res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader("Content-Type", req.url === "/" ? "text/html" : req.url?.endsWith(".js") ? "text/javascript" : "text/css");
+    if (req.url?.endsWith(".webp")) {
+      res.setHeader("Content-Type", "image/webp");
+      res.setHeader("Cache-Control", "private, max-age=86400");
+    } else {
+      res.setHeader("Content-Type", req.url === "/" ? "text/html" : req.url?.endsWith(".js") ? "text/javascript" : "text/css");
+    }
     res.end(readFileSync(asset));
     return;
   }
