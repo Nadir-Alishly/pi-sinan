@@ -10,6 +10,43 @@ import { taskCommand } from "../dist/commands.js";
 import { changeDefinition, installStarter, readLibrary } from "../dist/library.js";
 import { initProject } from "../dist/project.js";
 
+async function checkPatterns(browser, runner) {
+  const page = await browser.newPage({ viewport: { width: 375, height: 740 } });
+  page.setDefaultTimeout(6000);
+  await page.clock.install();
+  const images = [];
+  page.on("request", (request) => { if (request.url().endsWith(".webp")) images.push(request.url()); });
+  await page.goto(`${runner.origin}/#${runner.token}`);
+  const toggle = page.getByRole("switch", { name: "Patterns" });
+  const background = () => page.locator("main").evaluate((el) => getComputedStyle(el).backgroundImage);
+  assert.ok(await toggle.isChecked());
+  await page.getByLabel("Describe the task").fill("Keep this draft");
+  await page.clock.fastForward(4 * 60_000);
+  assert.match(await background(), /pattern-1\.webp/);
+  assert.equal(images.length, 1);
+  if (process.env.SINAN_SCREEN) await page.screenshot({ path: `${process.env.SINAN_SCREEN}.patterns.png` });
+  for (const n of [2, 3, 4, 5, 6, 7, 1]) {
+    await page.clock.fastForward(n === 2 ? 60_000 : 5 * 60_000);
+    await page.waitForFunction((n) => getComputedStyle(document.querySelector("main")).backgroundImage.includes(`pattern-${n}.webp`), n);
+  }
+  assert.equal(await page.getByLabel("Describe the task").inputValue(), "Keep this draft");
+  await toggle.click();
+  assert.equal(await background(), "none");
+  images.length = 0;
+  await page.reload();
+  assert.ok(!await toggle.isChecked());
+  await page.clock.fastForward(5 * 60_000);
+  assert.equal(await background(), "none");
+  assert.equal(images.length, 0);
+  await toggle.press("Space");
+  assert.match(await background(), /pattern-\d\.webp/);
+  await page.getByLabel("Expand sidebar").click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  assert.equal(await background(), "none");
+  assert.equal(await toggle.count(), 0);
+  await page.close();
+}
+
 test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "sinan-browser-"));
   process.env.HOME = home;
@@ -24,6 +61,7 @@ test("Home starts a task, Pi sees it, and the dashboard reconnects", async (t) =
   t.after(() => { process.kill(runner.pid); rmSync(home, { recursive: true, force: true }); });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || (existsSync("/usr/bin/chromium-browser") ? "/usr/bin/chromium-browser" : undefined) });
   t.after(() => browser.close());
+  await checkPatterns(browser, runner);
   const page = await browser.newPage({ viewport: { width: 1320, height: 850 } });
   page.setDefaultTimeout(6000);
   const errors = [];

@@ -38,6 +38,8 @@ For a persistent local install, run `pi install /absolute/path/to/pi-sinan` afte
 
 Select the project name in the dashboard sidebar to switch to another project registered by `/sinan init` or opened from Pi. The new dashboard opens in the same tab. This does not change Pi’s working directory, transfer tasks or stop a runner. Older projects appear once opened with this version. The private list is in `~/.sinan/projects.jsonl`.
 
+Home cycles through seven local patterns every five minutes. Turn off **Patterns** in the top right to restore the plain dark background. Your browser remembers this choice for the project. Other pages stay dark.
+
 For controls without a task ID, select a task from Pi's list. With multiple projects, launch Pi from the correct directory. The nearest initialized parent is used for normal commands.
 
 ## Attach files to a task

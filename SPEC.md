@@ -105,7 +105,7 @@ Visual references supplied locally: `~/Downloads/Sinan-pi app screens.html` (Hom
 
 | Surface | Required behavior |
 | --- | --- |
-| Home | Project context, task composer, device file picker and pasted paths, distinct workflow and mode selectors, recent tasks and usage. |
+| Home | Project context, task composer, device file picker and pasted paths, distinct workflow and mode selectors, recent tasks and usage. A Patterns switch toggles seven local backgrounds that rotate every five minutes on Home only. Default on; remember the preference per browser and project. Off restores the plain dark canvas. |
 | Tasks / Live run | Graph and timeline, live status, progress, elapsed time, costs, agent activity and pending questions. Inspect attempts, transcripts, handoffs, summaries, artifacts, Decisions and recovery history. Offer task controls and show final results. |
 | Workflows | Search and filter the global library by actual categories. Create and edit workflows. Distinguish drafts from runnable definitions. |
 | Workflow editor | Visual graph with Start, jobs, Decisions, endings, labeled outcomes and explicit Returns. Assign agents per placement, select the orchestrator, validate and save. No separate Condition language or agent instruction fields. |

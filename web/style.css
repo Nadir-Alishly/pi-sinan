@@ -49,6 +49,17 @@ nav button, .task { width: 100%; text-align: left; }
 .connection { border-top: 1px solid var(--grid); color: var(--muted); margin-top: 8px; padding: 12px 8px 4px; font-size: 12px; }
 main { flex: 1; overflow: auto; min-width: 0; }
 header { min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--grid); }
+.patterned {
+  --shade: radial-gradient(ellipse 550px 85% at 50% 54%, #0c121df5, #0c121ddb 55%, #0c121d99);
+  background-size: cover; background-position: center;
+}
+.patterned header { background: var(--canvas); }
+.patterned :is(.intro code, h3, section > p, .task small) { color: var(--secondary); }
+.patterns { font-size: 12px; }
+.patterns span { width: 28px; padding: 3px; border-radius: 12px; background: var(--wire); }
+.patterns span::after { content: ""; display: block; width: 10px; height: 10px; border-radius: 50%; background: var(--text); }
+.patterns[aria-checked=true] span { background: var(--teal); }
+.patterns[aria-checked=true] span::after { margin-left: auto; background: var(--canvas); }
 .content { max-width: 664px; padding: 32px 16px; margin: auto; }
 .intro { padding: clamp(12px, 8vh, 90px) 0 30px; text-align: center; }
 .card { padding: 16px; border-radius: 10px; border: 1px solid var(--grid); background: var(--surface); }

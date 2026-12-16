@@ -104,6 +104,14 @@ function Selection({ task, data }: { task: Summary; data: Choices }) {
 
 function App() {
   const [page, setPage] = useState<Page>("Home");
+  const [patterns, setPatterns] = useState(() => localStorage.getItem("sinan.patterns") !== "off");
+  const [pattern, setPattern] = useState(1);
+  const showPattern = page === "Home" && patterns;
+  useEffect(() => {
+    if (!showPattern) return;
+    const timer = window.setInterval(() => setPattern((n) => n % 7 + 1), 5 * 60_000);
+    return () => clearInterval(timer);
+  }, [showPattern]);
   const [selected, select] = useState("");
   const [data, setData] = useState<Choices>();
   const [tasks, setTasks] = useState<Summary[]>([]);
@@ -143,7 +151,15 @@ function App() {
         {matches(name) && <button aria-current={name === page ? "page" : undefined} onClick={() => go(name as Page)}><Symbol/>{name}</button>}
         {name === "Tasks" && <div className="sub"><TaskRows tasks={tasks.filter((t) => matches(t.request.text)).slice(0, 3)} open={open} small/></div>}
       </div>)}</nav><div className="row connection"><i className={`dot ${online ? "success" : "blocked"}`}/>{online ? "Connected to pi" : "Disconnected"}</div></aside>}
-    <main><header className="row">{collapsed && <button aria-label="Expand sidebar" onClick={() => collapse(false)}><PanelLeft/></button>}<Icon/>{page}</header>
+    <main className={showPattern ? "patterned" : undefined}
+      style={showPattern ? { backgroundImage: `var(--shade), url(/assets/pattern-${pattern}.webp)` } : undefined}>
+      <header className="row">{collapsed && <button aria-label="Expand sidebar" onClick={() => collapse(false)}><PanelLeft/></button>}<Icon/>{page}
+        {page === "Home" && <button className="push patterns" role="switch" aria-checked={patterns}
+          title="Rotate the Home background every five minutes" onClick={() => {
+            setPatterns(!patterns);
+            localStorage.setItem("sinan.patterns", patterns ? "off" : "on");
+          }}>Patterns<span/></button>}
+      </header>
       {error && <div className="error row" role="alert">{error}<button className="push" onClick={() => warn("")}>Dismiss</button></div>}
       {!online && <p role="status">{data ? "Disconnected. Reconnecting…" : "Connecting to Sinan… Open /sinan in Pi if this persists."}</p>}
       {data && (page === "Jobs" || page === "Agents" || page === "Workflows") && <div className="library"><LibraryPage key={page} section={page}/></div>}
